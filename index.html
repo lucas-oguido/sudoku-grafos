@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sudoku Grafos Arcade</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+/* VOICE arcade: fliperama dos anos 80, divertido, mas a matemática fica legível
+   IDEA o gabinete de fliperama: tela CRT com scanlines, placar de pontos, "STAGE CLEAR" ao resolver
+   PICTURE o tabuleiro brilhando em neon como a tela do jogo; abaixo, o grafo, a árvore de busca e os gráficos do laboratório
+   COLOUR noite índigo #0b0820 fixa nos dois temas; tinta lilás clara; neon ciano, rosa e amarelo como acentos
+   TYPE Press Start 2P para títulos, placar e botões + VT323 para o texto
+   LAYOUT laptop: tela do jogo à esquerda, painel de controle à direita; celular: título, tabuleiro, controles */
+:root{color-scheme:dark;--bg:#0b0820;--panel:#140f33;--panel2:#1c1645;--line:#2f2770;--ink:#f3efff;--mute:#a9a1d8;--cy:#19e3ff;--pk:#ff2fa0;--ye:#ffe14d;--gr:#45e06a;--bad:#ff3b5c;--pix:"Press Start 2P",ui-monospace,monospace;--txt:"Chakra Petch",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 var(--txt);overflow-x:clip}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px);z-index:50}
+h1,h2,h3{font-family:var(--pix);font-weight:400;margin:0;line-height:1.35}
+h1{font-size:clamp(20px,3.6vw,38px);color:var(--ye);text-shadow:0 0 10px rgba(255,225,77,.55),3px 3px 0 var(--pk)}
+h2{font-size:clamp(15px,2.2vw,22px);color:var(--cy);text-shadow:0 0 8px rgba(25,227,255,.5)}
+h3{font-size:12px;color:var(--pk);margin-bottom:12px;letter-spacing:.04em}
+p{margin:0}
+.stripe{display:grid;grid-template-columns:repeat(9,1fr);height:8px}
+.band{padding-block:clamp(22px,3.4vw,48px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{color:var(--mute);margin-top:10px;max-width:68ch}
+.top{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:flex-start}
+.app{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start;padding-top:0}
+.screen{position:relative;padding:14px;border-radius:14px;background:#06041a;border:3px solid var(--line);box-shadow:0 0 0 3px #06041a,0 0 28px rgba(255,47,160,.25)}
+#board{display:grid;aspect-ratio:1;width:100%;border:3px solid var(--pk);box-shadow:0 0 14px rgba(255,47,160,.6);background:var(--bg);user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.cell{min-height:0;overflow:hidden;line-height:1;aspect-ratio:1;appearance:none;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font-family:var(--pix);font-size:var(--fs,18px);display:grid;place-items:center;padding:0;cursor:pointer;position:relative}
+.cell.br{border-right:3px solid var(--pk)}
+.cell.bb{border-bottom:3px solid var(--pk)}
+.cell.er{border-right:0}
+.cell.eb{border-bottom:0}
+.cell.dg{background:rgba(25,227,255,.17)}
+.cell.hw{background:rgba(166,91,255,.2)}
+.cell.clue{color:#fff;text-shadow:0 0 6px rgba(255,255,255,.6)}
+.cell.alg{color:var(--cy);text-shadow:0 0 6px rgba(25,227,255,.7)}
+.cell.man{color:var(--ye);text-shadow:0 0 6px rgba(255,225,77,.7)}
+.cell.nb{box-shadow:inset 0 0 0 999px rgba(25,227,255,.1)}
+.cell.sel{outline:3px solid var(--ye);outline-offset:-3px;z-index:2}
+.cell.now{outline:3px solid #fff;outline-offset:-3px;z-index:3;box-shadow:inset 0 0 0 999px rgba(255,255,255,.18)}
+.cell.bad{color:var(--bad)!important;text-shadow:0 0 8px var(--bad);box-shadow:inset 0 0 0 999px rgba(255,59,92,.18)}
+.cell.fail{color:var(--bad);background:repeating-linear-gradient(45deg,rgba(255,59,92,.3) 0 4px,transparent 4px 8px)}
+/* modo CORES: cada número vira um vértice (bolinha) com UMA cor só; pista = anel branco */
+.cor .cell.k{isolation:isolate;color:var(--kt);text-shadow:none;font-family:var(--txt);font-weight:700;font-size:calc(var(--fs) * 1.15)}
+.cor .cell.k::before{content:"";position:absolute;inset:15%;border-radius:50%;background:var(--k);z-index:-1}
+.cor .cell.k.clue::before{box-shadow:0 0 0 3px #fff,0 0 10px rgba(255,255,255,.45)}
+.cor .cell.k.bad::before{box-shadow:0 0 0 3px var(--bad),0 0 10px var(--bad)}
+.cor .cell.k.bad{color:var(--kt)!important;text-shadow:none}
+.cell.win{animation:flash .6s steps(3) both;animation-delay:var(--d)}
+@keyframes flash{0%{filter:brightness(1)}40%{filter:brightness(2.4);box-shadow:inset 0 0 0 999px rgba(255,225,77,.45)}100%{filter:brightness(1)}}
+.banner{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;opacity:0}
+.banner b{font-family:var(--pix);font-weight:400;font-size:clamp(16px,4vw,30px);color:var(--ye);background:#06041aee;padding:18px 22px;border:3px solid var(--ye);text-shadow:3px 3px 0 var(--pk);text-align:center}
+.banner.go{animation:ban 1.8s steps(6) both}
+@keyframes ban{0%{opacity:0;transform:scale(.6)}15%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0}}
+.shake{animation:shk .4s steps(4)}
+@keyframes shk{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mute);margin-top:12px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.lg{width:26px;height:26px;font-size:11px;border:1px solid var(--line)!important;cursor:default}
+.keys{display:none;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;margin-top:12px}
+.modeplay .keys{display:grid}
+.keys .b{padding:0;font-size:13px}
+.keys .wide{grid-column:span 3}
+.keys.noting [data-d]:not([data-d="0"]){border-style:dashed;color:var(--ye);border-color:var(--ye)}
+.nt{display:grid;grid-template-columns:repeat(var(--nb),minmax(0,1fr));grid-template-rows:repeat(var(--nb),minmax(0,1fr));width:100%;height:100%;padding:2px}
+.nt i{font:600 var(--nfs)/1 var(--txt);font-style:normal;color:var(--mute);display:grid;place-items:center;overflow:hidden}
+.panel{display:grid;gap:14px}
+.grp{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row+.row{margin-top:10px}
+.b{min-height:44px;padding:0 14px;border-radius:6px;border:2px solid var(--cy);background:transparent;color:var(--cy);font-family:var(--pix);font-size:11px;line-height:1.4;cursor:pointer;box-shadow:3px 3px 0 #000}
+.b:hover{background:rgba(25,227,255,.12)}
+.b:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000}
+.b.p{background:var(--pk);border-color:var(--pk);color:#fff}
+.b.p:hover{background:#ff55b3}
+.b[aria-pressed=true]{background:var(--ye);border-color:var(--ye);color:#111}
+.b:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--ye);outline-offset:2px}
+.seg{display:inline-flex}
+.seg .b{border-radius:0}
+.seg .b:first-child{border-radius:6px 0 0 6px}
+.seg .b:last-child{border-radius:0 6px 6px 0;margin-left:-2px}
+label{color:var(--ink)}
+.fld{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:12px;align-items:center;margin:4px 0 8px}
+input[type=range]{width:100%;height:30px;accent-color:var(--pk);margin:0}
+input[type=number],select,textarea{font:16px var(--txt);min-height:44px;padding:4px 10px;border:2px solid var(--line);border-radius:6px;background:#06041a;color:var(--ink)}
+select{flex:1 1 220px;font-size:16px}
+textarea{width:100%;min-height:90px;resize:vertical;font-size:15px}
+.chk{display:flex;gap:10px;align-items:center;min-height:36px}
+.chk input{width:20px;height:20px;accent-color:var(--pk)}
+.msg{color:var(--mute);margin-top:10px;min-height:1.2em}
+.msg.ok{color:var(--gr)}
+.msg.err{color:var(--bad)}
+.hud{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;margin-top:14px;padding-top:14px;border-top:2px dashed var(--line)}
+.stat b{display:block;font-family:var(--pix);font-weight:400;font-size:clamp(13px,1.6vw,17px);color:var(--ye);white-space:nowrap;line-height:1.5}
+.stat span{color:var(--mute);font-size:14px;line-height:1.3;display:block}
+.diff{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:2px dashed var(--line)}
+.badge{font-family:var(--pix);font-size:13px;padding:10px 12px;border:2px solid currentColor;border-radius:4px;white-space:nowrap}
+.lv0{color:var(--gr)}.lv1{color:var(--cy)}.lv2{color:var(--ye)}.lv3{color:var(--pk)}.lv-1{color:var(--bad)}
+.meter{display:flex;gap:4px}
+.meter i{width:18px;height:14px;border:2px solid var(--line)}
+.meter i.on{background:currentColor;border-color:currentColor}
+details{margin-top:12px}
+summary{cursor:pointer;color:var(--cy);min-height:36px;display:flex;align-items:center}
+.gsec{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start;margin-top:18px}
+.fig{position:relative;width:100%;border:2px solid var(--line);border-radius:10px;background:#06041a}
+.fig.sq{aspect-ratio:1;max-height:660px}
+.fig.tree{height:clamp(300px,42vw,460px)}
+.fig.ch{height:300px}
+.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.e{fill:none;stroke:#3a318a;stroke-width:1}
+.hs .e{opacity:.3}
+.e.hi{stroke:var(--ye);stroke-width:1.8;opacity:1}
+.e.bad{stroke:var(--bad);stroke-width:2.4;opacity:1}
+.n{stroke:#06041a;stroke-width:1.5;cursor:pointer}
+.n.emp{fill:#06041a;stroke:var(--mute)}
+.n.sel{stroke:var(--ye);stroke-width:4}
+.n.dim{opacity:.2}
+.n.now{stroke:#fff;stroke-width:4}
+.lbl{font:9px var(--pix);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.facts .stat{background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:10px 12px}
+#ginfo h3{font-size:12px;color:var(--ye)}
+dl.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0}
+dl.kv dt{color:var(--mute)}
+dl.kv dd{margin:0}
+.chip{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;font:9px var(--pix);margin:0 4px 4px 0;background:var(--k);color:var(--kt)}
+.tstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}
+.tstats .stat{background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:10px 12px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--mute);margin-top:10px}
+.key i{display:inline-block;width:22px;height:4px;vertical-align:middle;margin-right:8px}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px}
+.charts h3{color:var(--ink);font-size:11px;line-height:1.6;margin-bottom:8px}
+.ax{font:13px var(--txt);fill:var(--mute)}
+.gl{stroke:#241d5c;stroke-width:1}
+.tip{position:absolute;pointer-events:none;background:#06041af2;border:2px solid var(--line);border-radius:6px;padding:6px 10px;font-size:14px;line-height:1.35;white-space:nowrap;display:none;z-index:5}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-size:16px}
+th,td{padding:8px 10px;border-bottom:2px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mute);font-weight:400}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+.find{font-size:19px;font-weight:600;color:var(--ye);margin-top:14px;max-width:72ch}
+.theory{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,48px);margin-top:18px}
+.theory ul{margin:0;padding-left:20px;display:grid;gap:10px}
+.alt{background:#0f0b2a}
+.prog{height:12px;border:2px solid var(--line);margin-top:10px;background:#06041a}
+.prog i{display:block;height:100%;width:0;background:var(--pk)}
+footer{color:var(--mute);font-size:14px}
+[hidden]{display:none!important}
+.tabs{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:2px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.4)}
+.tabrow{display:flex;gap:8px;overflow-x:auto;max-width:calc(1240px + 2 * max(5vw,16px));margin:0 auto;padding:10px max(5vw,16px);scrollbar-width:none}
+.tab{flex:none;min-height:44px;padding:0 14px;border-radius:6px;border:2px solid var(--line);background:var(--panel);color:var(--mute);font:10px/1.4 var(--pix);cursor:pointer}
+.tab:hover{color:var(--ink);border-color:var(--cy)}
+.tab[aria-selected=true]{background:var(--ye);border-color:var(--ye);color:#111;box-shadow:0 0 12px rgba(255,225,77,.45)}
+.hrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.q{min-height:36px;min-width:36px;padding:0 10px;font-size:11px}
+.sep{margin-top:14px!important;padding-top:14px;border-top:2px dashed var(--line)}
+.dl{color:var(--mute);font-size:15px}
+#playHud{display:none}
+.modeplay #playHud{display:grid}
+.lgd{margin-top:10px}
+.cat{width:84%;height:84%;display:block;pointer-events:none}
+.secret{display:inline-flex;align-items:center;gap:8px;border-color:var(--pk);color:var(--pk);animation:wig 4s steps(2) infinite}
+.secret .cat{width:26px;height:26px}
+@keyframes wig{0%,88%,100%{transform:none}92%{transform:rotate(-6deg)}96%{transform:rotate(6deg)}}
+.keys .cat{width:32px;height:32px;margin:auto}
+.keys .kn{position:relative}
+.keys .kn small{position:absolute;right:3px;bottom:1px;font:600 11px var(--txt);color:var(--mute)}
+.gatos .cell.clue{background:#221a52}
+.gatos .cell.k.clue .cat{filter:drop-shadow(0 0 4px rgba(255,255,255,.55))}
+.gatos.cor .cell.k::before{display:none}
+@media(prefers-reduced-motion:reduce){.secret{animation:none}}
+.rules{margin-top:10px;padding:12px 14px;border:2px solid var(--cy);border-radius:8px;background:#06041a}
+.rules h4{margin:0 0 6px;font:11px/1.5 var(--pix);color:var(--cy)}
+.rules ul{margin:0;padding-left:18px;display:grid;gap:4px}
+.rules .g{color:var(--mute);font-size:15px;margin-top:8px}
+.vh{color:var(--ye);font-weight:700}
+@media(max-width:900px){.app>div:first-child{width:100%;max-width:600px;margin-inline:auto}.app,.gsec,.theory,.charts{grid-template-columns:minmax(0,1fr)}.tstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){body{font-size:16px}.hud{grid-template-columns:repeat(2,minmax(0,1fr))}.screen{padding:6px;border-width:2px}table{font-size:14px}th,td{padding:6px 5px}.hud .stat b{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.cell.win,.banner.go,.shake{animation:none}.banner.go{opacity:1}}
+</style>
+</head>
+<body>
+<div class="stripe" aria-hidden="true" id="stripe"></div>
+
+<header class="band"><div class="wrap top">
+<div>
+<h1>SUDOKU × GRAFOS</h1>
+<p class="lead">Cada célula é um vértice, cada número é uma cor. Gere uma fase, escolha o algoritmo e veja o grafo ganhar uma coloração própria.</p>
+</div>
+<div class="row" style="flex-wrap:nowrap"><button class="b secret" id="secret" type="button" title="Fase secreta" aria-label="Abrir a fase secreta"><svg class="cat" aria-hidden="true"><use href="#cat1"/></svg><span>???</span></button><button class="b" id="snd" type="button" aria-pressed="true">SOM: ON</button></div>
+</div></header>
+<nav class="tabs" aria-label="Seções"><div class="tabrow" role="tablist" id="tabrow">
+<button class="tab" type="button" role="tab" data-t="jogar">JOGAR</button>
+<button class="tab" type="button" role="tab" data-t="grafo">GRAFO</button>
+<button class="tab" type="button" role="tab" data-t="arvore">ÁRVORE</button>
+<button class="tab" type="button" role="tab" data-t="lab">LABORATÓRIO</button>
+<button class="tab" type="button" role="tab" data-t="teoria">TEORIA</button>
+</div></nav>
+
+<main>
+<section class="band app wrap" id="app" style="padding-top:clamp(20px,3vw,36px)">
+<div>
+<div class="screen" id="screen">
+<div id="board" role="grid" aria-label="Tabuleiro de Sudoku"></div>
+<div class="banner" id="banner" aria-live="polite"><b id="bannerTxt">STAGE CLEAR!</b></div>
+</div>
+<div class="keys" id="keys" aria-label="Teclado numérico"></div>
+<div class="row" style="margin-top:14px"><div class="seg" role="group" aria-label="Modo de exibição"><button class="b" id="vNum" type="button" aria-pressed="true">NÚMEROS</button><button class="b" id="vCor" type="button" aria-pressed="false">CORES</button></div><button class="b" id="uq" type="button">UNICIDADE</button></div>
+<p class="msg" id="uqMsg" aria-live="polite"></p>
+<div class="hud" id="playHud" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:420px">
+<div class="stat"><b id="pTime">00:00</b><span>Seu tempo</span></div>
+<div class="stat"><b id="pBest">—</b><span>Recorde nesta variante</span></div>
+</div>
+<details class="lgd"><summary>Legenda</summary><div class="legend" id="legend">
+<span><i class="cell lg clue k" id="lgA">5</i>Pista (vértice pré-colorido)</span>
+<span><i class="cell lg alg k" id="lgB">5</i>Achado pelo algoritmo</span>
+<span><i class="cell lg man k" id="lgC">5</i>Sua jogada</span>
+<span><i class="cell lg bad k" id="lgD">5</i>Conflito</span>
+</div></details>
+</div>
+
+<div class="panel">
+<div class="grp">
+<h3>FASE</h3>
+<div class="row"><select id="variant" aria-label="Variante do Sudoku"></select><button class="b q" id="vHelp" type="button" aria-expanded="false" aria-controls="vRules" aria-label="Regras desta variante">?</button></div>
+<div class="rules" id="vRules" hidden></div>
+<label for="nclues" style="display:block;margin-top:12px">Quantidade de pistas</label>
+<div class="fld"><input type="range" id="nrange" aria-label="Pistas (controle deslizante)"><input type="number" id="nclues"></div>
+<label class="chk"><input type="checkbox" id="uniq">Exigir solução única (mais lento)</label>
+<div class="row" style="margin-top:8px"><button class="b p" id="gen" type="button">GERAR</button><button class="b" id="play" type="button" aria-pressed="false">JOGAR</button></div>
+<p class="msg" id="genMsg" aria-live="polite"></p>
+<div class="diff"><span class="dl">Dificuldade</span><span class="badge" id="dBadge">—</span><span class="meter" id="dMeter"><i></i><i></i><i></i><i></i></span></div>
+<details><summary>Por que essa nota?</summary><p class="msg" id="dWhy" style="margin-top:4px"></p></details>
+
+</div>
+
+<div class="grp">
+<h3>RESOLVER</h3>
+<div class="row"><select id="algo" aria-label="Algoritmo">
+<option value="ds">Backtracking com DSatur</option>
+<option value="bt">Backtracking simples</option>
+<option value="gr">Guloso Welsh-Powell (sem retrocesso)</option>
+</select><button class="b q" id="aHelp" type="button" aria-expanded="false" aria-controls="aRules" aria-label="Como funciona este algoritmo">?</button></div>
+<div class="rules" id="aRules" hidden></div>
+<div class="row"><button class="b p" id="solve" type="button">RESOLVER</button><button class="b" id="anim" type="button">ANIMAR</button><button class="b" id="clr" type="button">LIMPAR</button></div>
+<label for="speed" style="display:block;margin-top:10px;color:var(--mute);font-size:15px">Velocidade da animação</label>
+<input type="range" id="speed" min="0" max="100" value="45">
+<div class="hud">
+<div class="stat"><b id="sTime">—</b><span>Tempo de execução</span></div>
+<div class="stat"><b id="sTry">—</b><span>Tentativas</span></div>
+<div class="stat"><b id="sBack">—</b><span>Retrocessos</span></div>
+<div class="stat"><b id="sFill">—</b><span>Pistas / achados</span></div>
+</div>
+<p class="msg" id="solMsg" aria-live="polite"></p>
+
+</div>
+</div>
+</section>
+
+<section class="band" id="sec-grafo"><div class="wrap">
+<h2>O TABULEIRO COMO GRAFO</h2>
+<p class="lead">Toque numa célula ou num vértice para ver as arestas dele. Arestas vermelhas ligam vértices da mesma cor, ou seja, uma coloração imprópria. Troque a variante e veja só as arestas mudarem.</p>
+<div class="gsec">
+<div>
+<div class="row" style="margin-bottom:10px"><div class="seg" role="group" aria-label="Disposição do grafo"><button class="b" id="lGrid" type="button" aria-pressed="true">EM GRADE</button><button class="b" id="lCirc" type="button" aria-pressed="false">CIRCULAR</button></div></div>
+<div class="fig sq"><svg id="gsvg" role="img" aria-label="Grafo do Sudoku"></svg></div>
+</div>
+<div>
+<div class="facts" id="facts"></div>
+<div id="ginfo"></div>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="sec-arvore"><div class="wrap">
+<h2>A ÁRVORE DE BUSCA</h2>
+<p class="lead">Cada nó é uma tentativa de cor; descer é colorir mais um vértice, voltar é um retrocesso. O caminho verde chega à solução; os pontos vermelhos são becos sem saída.</p>
+<div class="row" style="margin-top:14px"><select id="tAlgo" aria-label="Algoritmo da árvore" style="flex:0 1 300px"><option value="bt">Backtracking simples</option><option value="ds">Backtracking com DSatur</option></select><button class="b p" id="tGo" type="button">DESENHAR ÁRVORE</button></div>
+<div class="tstats" id="tStats"></div>
+<p class="find" id="tFind" style="margin:0 0 14px"></p>
+<div class="fig tree"><canvas id="tCan" aria-label="Árvore de busca do backtracking"></canvas><div class="tip" id="tTip"></div></div>
+<div class="key"><span><i style="background:#45e06a"></i>Caminho da solução</span><span><i style="background:#3b6fd9"></i>Ramos explorados</span><span><i style="background:#ff3b5c;width:8px;height:8px;border-radius:50%"></i>Beco sem saída</span><span><i style="background:repeating-linear-gradient(90deg,#8a83b8 0 4px,transparent 4px 7px)"></i>Cor possível que nem precisou ser testada</span></div>
+<h3 style="margin-top:22px;color:var(--ink)">PROFUNDIDADE AO LONGO DA BUSCA</h3>
+<div class="fig ch" style="height:200px"><canvas id="pCan" aria-label="Profundidade da busca a cada passo"></canvas><div class="tip" id="pTip"></div></div>
+<p class="msg" id="tMsg"></p>
+</div></section>
+
+<section class="band" id="sec-lab"><div class="wrap">
+<h2>LABORATÓRIO DE DIFICULDADE</h2>
+<p class="lead">Um experimento de ciência de dados: para cada quantidade de pistas, gera vários tabuleiros aleatórios da variante atual e mede o esforço de cada algoritmo e a chance de a solução ser única.</p>
+<div class="row" style="margin-top:14px">
+<select id="labN" aria-label="Tabuleiros por ponto" style="flex:0 1 230px"><option value="10">10 por ponto</option><option value="25" selected>25 por ponto</option><option value="60">60 por ponto</option></select>
+<select id="labS" aria-label="Passo das pistas" style="flex:0 1 230px"><option value="1">Passo de 1 pista</option><option value="2" selected>Passo de 2 pistas</option><option value="4">Passo de 4 pistas</option></select>
+<button class="b p" id="labGo" type="button">RODAR</button><button class="b" id="labCsv" type="button">COPIAR CSV</button>
+</div>
+<div class="prog"><i id="labBar"></i></div>
+<p class="msg" id="labMsg" aria-live="polite"></p>
+<p class="find" id="labFind"></p>
+<div class="charts">
+<div><h3>TENTATIVAS DE COR (MEDIANA, ESCALA LOG)</h3><div class="key" id="kA"></div><div class="fig ch"><svg id="chA" role="img" aria-label="Tentativas por quantidade de pistas"></svg><div class="tip" id="tipA"></div></div></div>
+<div><h3>% DE TABULEIROS</h3><div class="key" id="kB"></div><div class="fig ch"><svg id="chB" role="img" aria-label="Porcentagem com solução única e resolvidos pelo guloso"></svg><div class="tip" id="tipB"></div></div></div>
+</div>
+<details><summary>Ver os dados em tabela</summary><div class="scroll"><table id="labT"><thead><tr><th>Pistas</th><th>Tabuleiros</th><th>Simples (mediana)</th><th>DSatur (mediana)</th><th>Solução única</th><th>Guloso resolveu</th></tr></thead><tbody></tbody></table></div></details>
+<details><summary>CSV bruto (um registro por tabuleiro e algoritmo)</summary><textarea id="csvBox" readonly aria-label="CSV do experimento" style="min-height:160px;margin-top:8px"></textarea></details>
+</div></section>
+
+
+<section class="band" id="sec-teoria"><div class="wrap">
+<h2>COMO FUNCIONA</h2>
+<div class="theory">
+<div>
+<h3>DO SUDOKU AO GRAFO</h3>
+<ul>
+<li>As células são os vértices de G = (V, E); no clássico, |V| = 81.</li>
+<li>Toda linha, coluna e bloco é um clique K<sub>n</sub>: dois vértices são adjacentes se dividem alguma dessas unidades. No clássico cada vértice tem grau 20 (8 na linha, 8 na coluna, 4 só no bloco) e |E| = 81 × 20 / 2 = 810.</li>
+<li>Os números 1 a n são as cores; como cada linha é um K<sub>n</sub>, o número cromático é exatamente n.</li>
+<li>Pistas são vértices pré-coloridos. Resolver é completar uma coloração própria sem mudar essas cores.</li>
+<li>Variantes só mudam E: o Sudoku X acrescenta as duas diagonais como cliques, o Hyper acrescenta quatro janelas 3×3. O mesmo algoritmo resolve todas.</li>
+<li>Validação: o app confere todas as arestas (nenhuma liga cores iguais) e se todo vértice tem cor. Unicidade: a busca conta soluções até achar duas.</li>
+</ul>
+</div>
+<div>
+<h3>ALGORITMOS E DIFICULDADE</h3>
+<ul>
+<li><b>Backtracking simples:</b> visita as células vazias em ordem fixa, tenta a menor cor livre e volta atrás quando nenhuma serve.</li>
+<li><b>DSatur com backtracking:</b> escolhe sempre o vértice com maior grau de saturação (mais cores distintas nos vizinhos); empate vai para quem tem mais vizinhos sem cor. Saturação n é beco sem saída imediato.</li>
+<li><b>Guloso Welsh-Powell:</b> ordena pelo grau no subgrafo sem cor e dá a menor cor livre, sem voltar atrás. Rápido, mas costuma travar.</li>
+<li><b>Classificador:</b> primeiro aplica propagação. Single nu: vértice com saturação n − 1, só sobra uma cor. Single oculto: dentro de um clique, uma cor só cabe num vértice. No 9×9: Fácil = só singles nus; Médio = precisou de ocultos; Difícil = a propagação travou e o DSatur fez até 20 retrocessos; Diabólico = mais de 20. A régua muda com o tamanho: o Mini 4×4 é sempre Fácil, e no 16×16 Fácil exige pelo menos 75% de pistas, Médio só singles nus, Difícil singles ocultos e Diabólico quando a propagação trava.</li>
+</ul>
+</div>
+</div>
+</div></section>
+</main>
+<footer class="band"><div class="wrap">Projeto de Matemática Discreta: Sudoku e coloração de grafos. GAME OVER? Aperte GERAR.</div></footer>
+
+<script>
+{
+/* ================= NÚCLEO: GRAFOS, ALGORITMOS, GERADOR, CLASSIFICADOR ================= */
+const PC = new Uint8Array(1 << 17); for (let i = 1; i < PC.length; i++) PC[i] = PC[i >> 1] + (i & 1);
+const ctz = m => { let c = 0; while (!(m >> c & 1)) c++; return c; };
+
+/* Variantes: o algoritmo de coloração é o mesmo; só muda o conjunto de arestas E */
+const VARS = {
+  classico: { name: 'Clássico 9×9', n: 9, b: 3, min: 17, def: 30 },
+  x:        { name: 'Sudoku X (diagonais)', n: 9, b: 3, diag: true, min: 17, def: 30 },
+  hyper:    { name: 'Hyper Sudoku (4 janelas extras)', n: 9, b: 3, hyper: true, min: 17, def: 30 },
+  mini:     { name: 'Mini 4×4', n: 4, b: 2, min: 4, def: 6 },
+  giga:     { name: 'Gigante 16×16', n: 16, b: 4, min: 60, def: 130 },
+  gatos:    { name: 'Fase secreta: Gatinhos', n: 9, b: 3, min: 17, def: 17, secret: true }
+};
+
+/* Monta G = (V, E): cada "unidade" (linha, coluna, bloco, diagonal, janela) é um clique K_n */
+function buildGraph(key) {
+  const cfg = VARS[key], n = cfg.n, b = cfg.b, N = n * n, units = [];
+  for (let r = 0; r < n; r++) units.push({ t: 'linha', c: [...Array(n)].map((_, c) => r * n + c) });
+  for (let c = 0; c < n; c++) units.push({ t: 'coluna', c: [...Array(n)].map((_, r) => r * n + c) });
+  for (let br = 0; br < n; br += b) for (let bc = 0; bc < n; bc += b) {
+    const cs = []; for (let i = 0; i < b; i++) for (let j = 0; j < b; j++) cs.push((br + i) * n + bc + j);
+    units.push({ t: 'bloco', c: cs });
+  }
+  if (cfg.diag) {
+    units.push({ t: 'diagonal', c: [...Array(n)].map((_, i) => i * n + i) });
+    units.push({ t: 'diagonal', c: [...Array(n)].map((_, i) => i * n + (n - 1 - i)) });
+  }
+  if (cfg.hyper) for (const R of [1, 5]) for (const C of [1, 5]) {
+    const cs = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cs.push((R + i) * n + C + j);
+    units.push({ t: 'janela', c: cs });
+  }
+  const adj = [...Array(N)].map(() => new Set()), unitsOf = [...Array(N)].map(() => []);
+  units.forEach((u, ui) => { for (const a of u.c) { unitsOf[a].push(ui); for (const b2 of u.c) if (a !== b2) adj[a].add(b2); } });
+  const NB = adj.map(s => [...s].sort((p, q) => p - q)), EDGES = [];
+  for (let v = 0; v < N; v++) for (const u of NB[v]) if (u > v) EDGES.push([v, u]);
+  const deg = NB.map(a => a.length);
+  return { key, cfg, n, b, N, units, unitsOf, NB, EDGES, deg, full: (1 << (n + 1)) - 2 };
+}
+
+/* Estado da coloração: col = cor do vértice; forb = máscara das cores usadas pelos vizinhos;
+   cnt = quantos vizinhos usam cada cor; unc = quantos vizinhos ainda estão sem cor */
+function State(G, grid) {
+  const { N, n, NB } = G, col = new Int8Array(N), cnt = new Uint8Array(N * (n + 1)), forb = new Uint32Array(N), unc = Uint8Array.from(G.deg);
+  const S = { col, forb, unc, ok: true,
+    set(v, c) { col[v] = c; const nb = NB[v]; for (let i = 0; i < nb.length; i++) { const u = nb[i]; if (cnt[u * (n + 1) + c]++ === 0) forb[u] |= 1 << c; unc[u]--; } },
+    unset(v) { const c = col[v]; col[v] = 0; const nb = NB[v]; for (let i = 0; i < nb.length; i++) { const u = nb[i]; if (--cnt[u * (n + 1) + c] === 0) forb[u] &= ~(1 << c); unc[u]++; } } };
+  for (let v = 0; v < N; v++) if (grid[v]) { if (forb[v] >> grid[v] & 1) S.ok = false; S.set(v, grid[v]); }
+  return S;
+}
+/* DSatur: vértice sem cor com maior saturação; desempate: mais vizinhos sem cor */
+function pickD(G, S) {
+  let best = -1, bs = -1, bd = -1;
+  for (let v = 0; v < G.N; v++) {
+    if (S.col[v]) continue; const s = PC[S.forb[v]];
+    if (s === G.n) return v;
+    if (s > bs || (s === bs && S.unc[v] > bd)) { best = v; bs = s; bd = S.unc[v]; }
+  }
+  return best;
+}
+const LOGCAP = 300000;
+/* log: cada passo vira um inteiro v*32 + cor (cor 0 = retrocesso) */
+function solve(G, grid, algo, o = {}) {
+  const S = State(G, grid), n = G.n, max = o.max || 3e6, log = o.log ? [] : null, fail = [];
+  let ok = false, tries = 0, backs = 0, aborted = false, trunc = false;
+  const out = () => ({ ok, grid: S.col, tries, backs, aborted, fail, log, trunc, invalid: !S.ok });
+  if (!S.ok) return out();
+  const put = (v, c) => { tries++; S.set(v, c); if (log) { if (log.length < LOGCAP) log.push(v * 32 + c); else trunc = true; } };
+  const back = v => { S.unset(v); backs++; if (log) { if (log.length < LOGCAP) log.push(v * 32); else trunc = true; } };
+  const empty = []; for (let v = 0; v < G.N; v++) if (!S.col[v]) empty.push(v);
+  if (algo === 'gr') {
+    empty.sort((a, b) => S.unc[b] - S.unc[a] || a - b);
+    for (const v of empty) { const m = S.forb[v]; let c = 1; while (c <= n && (m >> c & 1)) c++; if (c > n) { fail.push(v); continue; } put(v, c); }
+    ok = fail.length === 0;
+  } else {
+    const next = algo === 'bt' ? (i => i < empty.length ? empty[i] : -1) : (() => pickD(G, S));
+    const rec = i => {
+      const v = next(i); if (v < 0) return true;
+      for (let c = 1; c <= n; c++) {
+        if (S.forb[v] >> c & 1) continue;
+        if (tries >= max) { aborted = true; return false; }
+        put(v, c); if (rec(i + 1)) return true; back(v); if (aborted) return false;
+      }
+      return false;
+    };
+    ok = rec(0);
+  }
+  return out();
+}
+/* Conta soluções até "limit" (2 basta para decidir se é única) */
+function countSol(G, grid, limit = 2, max = 3e6) {
+  const S = State(G, grid); if (!S.ok) return { n: 0, aborted: false };
+  let k = 0, tries = 0, aborted = false;
+  const rec = () => {
+    const v = pickD(G, S); if (v < 0) { k++; return k >= limit; }
+    for (let c = 1; c <= G.n; c++) {
+      if (S.forb[v] >> c & 1) continue;
+      if (++tries > max) { aborted = true; return true; }
+      S.set(v, c); const stop = rec(); S.unset(v); if (stop) return true;
+    }
+    return false;
+  };
+  rec(); return { n: k, aborted };
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+/* Tabuleiro completo aleatório: DSatur com ordem de cores embaralhada (recomeça se demorar) */
+function fullGrid(G) {
+  for (;;) {
+    const S = State(G, new Int8Array(G.N)); let t = 0;
+    const cols = [...Array(G.n)].map((_, i) => i + 1);
+    const rec = () => {
+      const v = pickD(G, S); if (v < 0) return true;
+      for (const c of shuffle(cols.slice())) { if (S.forb[v] >> c & 1) continue; if (++t > 200000) return false; S.set(v, c); if (rec()) return true; S.unset(v); }
+      return false;
+    };
+    if (rec()) return S.col.slice();
+  }
+}
+/* Pistas sorteadas a partir de um tabuleiro completo: sempre existe ao menos uma solução */
+function makePuzzle(G, k, unique, budget = 2500) {
+  const sol = fullGrid(G), idx = shuffle([...Array(G.N).keys()]);
+  if (!unique) { const g = new Int8Array(G.N); for (let i = 0; i < k; i++) g[idx[i]] = sol[idx[i]]; return { g, sol, clues: k }; }
+  const g = sol.slice(); let clues = G.N; const t0 = performance.now();
+  for (const v of idx) {
+    if (clues <= k || performance.now() - t0 > budget) break;
+    const keep = g[v]; g[v] = 0; const r = countSol(G, g, 2, 150000);
+    if (r.n === 1 && !r.aborted) clues--; else g[v] = keep;
+  }
+  return { g, sol, clues };
+}
+/* Validação: arestas ligando cores iguais + vértices sem cor */
+function validate(G, g) { let bad = 0, empty = 0; for (const [a, b] of G.EDGES) if (g[a] && g[a] === g[b]) bad++; for (let v = 0; v < G.N; v++) if (!g[v]) empty++; return { bad, empty }; }
+
+/* Classificador de dificuldade.
+   1) Propagação em termos de grafo:
+      - single nu: vértice cuja saturação é n-1 (só sobra uma cor);
+      - single oculto: numa unidade (clique K_n) a cor c só cabe em um vértice.
+   2) Se a propagação travar, mede a busca do DSatur (retrocessos). */
+function classify(G, grid) {
+  const S = State(G, grid), n = G.n;
+  if (!S.ok) return { level: -1, label: 'Inválido', why: 'As pistas já têm dois vértices vizinhos com a mesma cor.' };
+  let naked = 0, hidden = 0, dead = false, prog = true;
+  while (prog && !dead) {
+    prog = false;
+    for (let v = 0; v < G.N; v++) {
+      if (S.col[v]) continue; const free = G.full & ~S.forb[v];
+      if (!free) { dead = true; break; }
+      if (PC[free] === 1) { S.set(v, ctz(free)); naked++; prog = true; }
+    }
+    if (prog || dead) continue;
+    for (const u of G.units) {
+      for (let c = 1; c <= n && !dead; c++) {
+        let has = false, cand = -1, k = 0;
+        for (const v of u.c) { if (S.col[v] === c) { has = true; break; } if (!S.col[v] && !(S.forb[v] >> c & 1)) { cand = v; k++; } }
+        if (has) continue;
+        if (k === 0) { dead = true; break; }
+        if (k === 1) { S.set(cand, c); hidden++; prog = true; }
+      }
+      if (dead) break;
+    }
+  }
+  const cs = countSol(G, grid, 2, 2e6);
+  const sol = cs.aborted ? 'desconhecida (limite atingido)' : cs.n === 0 ? 'nenhuma' : cs.n === 1 ? 'única' : 'mais de uma';
+  if (dead || (cs.n === 0 && !cs.aborted)) return { level: -1, label: 'Sem solução', why: 'A propagação chegou a um vértice sem nenhuma cor possível.', sol: 'nenhuma', naked, hidden };
+  let left = 0; for (let v = 0; v < G.N; v++) if (!S.col[v]) left++;
+  const r = solve(G, grid, 'ds', { max: 3e6 });
+  /* A régua depende do tamanho do grafo: 4×4 é sempre trivial; 16×16 é exigente por natureza */
+  let level, why;
+  const clues = grid.reduce((t, x) => t + (x ? 1 : 0), 0), pct = Math.round(clues / G.N * 100);
+  if (n === 4) { level = 0; why = 'No Mini 4×4 o grafo tem só 16 vértices, cada um com 7 vizinhos: com qualquer quantidade de pistas a dedução é curta, então a nota é sempre Fácil.'; }
+  else if (n === 16) {
+    if (!left && !hidden && pct >= 75) { level = 0; why = `Com ${pct}% das células preenchidas, bastaram singles nus (${naked} passos com uma única cor possível).`; }
+    else if (!left && !hidden) { level = 1; why = `Bastaram singles nus, mas com só ${pct}% das células preenchidas são ${naked} deduções em 256 vértices. No 16×16, Fácil exige pelo menos 75% de pistas.`; }
+    else if (!left) { level = 2; why = `Precisou de singles ocultos (${hidden}): num clique de 16 vértices, uma cor só cabia em um deles.`; }
+    else { level = 3; why = `A propagação travou com ${left} vértices sem cor: no 16×16 isso exige busca com chutes.` + (r.backs ? ` O DSatur precisou de ${r.backs.toLocaleString('pt-BR')} retrocessos.` : ''); }
+  } else {
+    if (!left && !hidden) { level = 0; why = `Resolvido só com singles nus: em ${naked} passos sempre havia um vértice com uma única cor possível.`; }
+    else if (!left) { level = 1; why = `Precisou de singles ocultos (${hidden}): em alguma linha, coluna ou bloco uma cor só cabia em um vértice.`; }
+    else if (r.backs <= 20) { level = 2; why = `A propagação travou com ${left} vértices sem cor; o DSatur precisou de ${r.backs} retrocesso${r.backs === 1 ? '' : 's'}.`; }
+    else { level = 3; why = `A propagação travou com ${left} vértices sem cor e o DSatur precisou de ${r.backs.toLocaleString('pt-BR')} retrocessos.`; }
+  }
+  return { level, label: ['Fácil', 'Médio', 'Difícil', 'Diabólico'][level], why, sol, naked, hidden, left, backs: r.backs };
+}
+
+/* Árvore de busca a partir do log: cada tentativa de cor é um nó; retrocesso sobe um nível */
+function buildTree(log, cap = 25000) {
+  const P = new Int32Array(cap + 1).fill(-1), D = new Uint16Array(cap + 1), kid = new Uint8Array(cap + 1), C = new Uint8Array(cap + 1);
+  const stack = [0]; let cnt = 1, trunc = false, maxD = 0;
+  for (const e of log) {
+    if (e & 31) {
+      if (cnt > cap) { trunc = true; break; }
+      const p = stack[stack.length - 1]; P[cnt] = p; D[cnt] = D[p] + 1; C[cnt] = e & 31; kid[p] = 1; if (D[cnt] > maxD) maxD = D[cnt]; stack.push(cnt); cnt++;
+    } else stack.pop();
+  }
+  const onPath = new Uint8Array(cnt); if (!trunc) for (const s of stack) onPath[s] = 1;
+  const lo = new Float64Array(cnt).fill(Infinity), hi = new Float64Array(cnt).fill(-Infinity); let leaves = 0, dead = 0;
+  for (let i = 0; i < cnt; i++) if (!kid[i]) { lo[i] = hi[i] = leaves++; if (!onPath[i] && i) dead++; }
+  for (let i = cnt - 1; i > 0; i--) { const p = P[i]; if (lo[i] < lo[p]) lo[p] = lo[i]; if (hi[i] > hi[p]) hi[p] = hi[i]; }
+  return { cnt, P, D, C, kid, onPath, lo, hi, leaves, dead, maxD, trunc };
+}
+
+
+/* ================= INTERFACE ================= */
+const $ = id => document.getElementById(id);
+const EX = [5,3,0,0,7,0,0,0,0, 6,0,0,1,9,5,0,0,0, 0,9,8,0,0,0,0,6,0, 8,0,0,0,6,0,0,0,3, 4,0,0,8,0,3,0,0,1, 7,0,0,0,2,0,0,0,6, 0,6,0,0,0,0,2,8,0, 0,0,0,4,1,9,0,0,5, 0,0,0,0,8,0,0,7,9];
+const PAL = ['#ff3b5c','#ff8a1f','#ffe14d','#45e06a','#19e3d6','#3d8bff','#a65bff','#ff4fd8','#b07a45','#00b3ff','#ff7a6b','#c27bff','#7fffd4','#ffb3f0','#b6ff3b','#ffc400'];
+const lum = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16) / 255); return .2126 * r + .7152 * g + .0722 * b; };
+PAL.forEach((h, i) => { document.documentElement.style.setProperty('--c' + (i + 1), h); document.documentElement.style.setProperty('--t' + (i + 1), lum(h) > .35 ? '#0b0820' : '#fff'); });
+const kStyle = c => `--k:var(--c${c});--kt:var(--t${c})`;
+$('stripe').innerHTML = PAL.slice(0, 9).map(h => `<i style="background:${h}"></i>`).join('');
+const ALG = { ds: 'Backtracking com DSatur', bt: 'Backtracking simples', gr: 'Guloso Welsh-Powell' };
+const nf = x => Math.round(x).toLocaleString('pt-BR');
+const fms = ms => (ms < 1 ? ms.toFixed(2) : ms < 100 ? ms.toFixed(1) : nf(ms)).replace('.', ',') + ' ms';
+const sym = c => c ? (c <= 9 ? String(c) : String.fromCharCode(55 + c)) : '';
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+
+/* ---- Som (gerado pelo navegador) ---- */
+const SND = { on: store.get('sdk_snd') !== '0', ctx: null, last: 0 };
+function tone(f, d = .08, type = 'square', vol = .05, when = 0) {
+  if (!SND.on) return;
+  try {
+    const c = SND.ctx || (SND.ctx = new (window.AudioContext || window.webkitAudioContext)()), t = c.currentTime + when;
+    const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d + .02);
+  } catch (e) {}
+}
+const sfx = {
+  place: () => tone(660, .06), erase: () => tone(300, .05), bad: () => tone(130, .2, 'sawtooth', .06),
+  gen: () => [262, 392, 523].forEach((f, i) => tone(f, .07, 'square', .045, i * .06)),
+  win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .12, 'square', .05, i * .09)),
+  fail: () => [392, 330, 262, 196].forEach((f, i) => tone(f, .16, 'triangle', .08, i * .12)),
+  tick: (depth, back) => { const t = performance.now(); if (t - SND.last < 70) return; SND.last = t; back ? tone(110, .05, 'triangle', .05) : tone(160 + depth * 9, .04, 'square', .022); }
+};
+const setSnd = on => { SND.on = on; store.set('sdk_snd', on ? '1' : '0'); $('snd').textContent = on ? 'SOM: ON' : 'SOM: OFF'; $('snd').setAttribute('aria-pressed', on); };
+$('snd').addEventListener('click', () => { setSnd(!SND.on); sfx.place(); });
+setSnd(SND.on);
+
+/* ---- Estado ---- */
+let VK = 'classico', G = buildGraph(VK), puz, cur, src, failed = new Set(), sel = -1, now = -1, view = 'num', mode = 'view', anim = null, hist = [], notes = new Uint32Array(81), noteMode = false, playT0 = 0, playTimer = 0, lastTree = null;
+const B = $('board'); let cells = [], base = [];
+
+function buildBoard() {
+  const n = G.n, b = G.b; B.innerHTML = ''; cells = []; base = [];
+  B.style.gridTemplateColumns = `repeat(${n},minmax(0,1fr))`; B.style.gridTemplateRows = `repeat(${n},minmax(0,1fr))`;
+  B.style.setProperty('--nfs', n === 4 ? 'clamp(12px,2.6vw,17px)' : n === 9 ? 'clamp(9px,1.35vw,13px)' : '6px'); B.style.setProperty('--nb', b); B.style.setProperty('--fs', n === 4 ? 'clamp(20px,6vw,38px)' : n === 9 ? 'clamp(12px,3.3vw,22px)' : 'clamp(7px,1.6vw,12px)');
+  const hyperOf = new Set(); G.units.forEach(u => { if (u.t === 'janela') u.c.forEach(v => hyperOf.add(v)); });
+  for (let v = 0; v < G.N; v++) {
+    const r = v / n | 0, c = v % n, el = document.createElement('button');
+    base[v] = 'cell' + (c % b === b - 1 && c < n - 1 ? ' br' : '') + (r % b === b - 1 && r < n - 1 ? ' bb' : '') + (c === n - 1 ? ' er' : '') + (r === n - 1 ? ' eb' : '') + (G.cfg.diag && (r === c || r + c === n - 1) ? ' dg' : '') + (hyperOf.has(v) ? ' hw' : '');
+    el.type = 'button'; el.setAttribute('aria-label', `Linha ${r + 1}, coluna ${c + 1}`);
+    el.addEventListener('click', () => select(v)); B.appendChild(el); cells.push(el);
+  }
+  const K = $('keys');
+  K.innerHTML = [...Array(n)].map((_, i) => VK === 'gatos' ? `<button class="b kn" type="button" data-d="${i + 1}" aria-label="Gato ${i + 1}">${catUse(i + 1)}<small>${i + 1}</small></button>` : `<button class="b" type="button" data-d="${i + 1}">${sym(i + 1)}</button>`).join('') + '<button class="b" type="button" data-d="0">⌫</button><button class="b wide" type="button" id="noteB" aria-pressed="false">✎ ANOTAR</button><button class="b wide" type="button" id="undo">DESFAZER</button><button class="b wide p" type="button" id="check">CONFERIR</button>';
+  $('undo').addEventListener('click', undo); $('noteB').addEventListener('click', () => setNote(!noteMode)); setNote(noteMode); $('check').addEventListener('click', () => check(true));
+}
+$('keys').addEventListener('click', e => { const d = e.target.dataset.d; if (d != null && sel >= 0) entry(sel, +d); });
+
+const conflict = v => { const x = cur[v]; for (const u of G.NB[v]) if (cur[u] === x) return true; return false; };
+function render() {
+  const nbs = sel >= 0 ? new Set(G.NB[sel]) : null;
+  for (let v = 0; v < G.N; v++) {
+    const x = cur[v]; let cl = base[v];
+    if (x) cl += ' k' + (src[v] === 1 ? ' clue' : src[v] === 3 ? ' man' : ' alg');
+    if (failed.has(v)) cl += ' fail';
+    if (nbs && nbs.has(v)) cl += ' nb';
+    if (v === sel) cl += ' sel';
+    if (v === now) cl += ' now';
+    if (x && conflict(v)) cl += ' bad';
+    const el = cells[v];
+    if (el.className !== cl) el.className = cl;
+    const st = x ? kStyle(x) : '';
+    if (el.dataset.k !== st) { el.dataset.k = st; el.style.cssText = st; }
+    const nm = !x && mode === 'play' ? notes[v] : 0;
+    const t = x ? (VK === 'gatos' ? 'c' + x : sym(x)) : failed.has(v) ? '×' : nm ? 'n' + nm : '';
+    if (el.dataset.c !== t) { el.dataset.c = t; if (nm) { let h = '<span class="nt">'; for (let c = 1; c <= G.n; c++) h += `<i>${nm >> c & 1 ? sym(c) : ''}</i>`; el.innerHTML = h + '</span>'; } else if (x && VK === 'gatos') el.innerHTML = catUse(x); else el.textContent = t; }
+  }
+  B.classList.toggle('cor', view === 'cor'); $('legend').classList.toggle('cor', view === 'cor');
+  gUpdate();
+}
+['lgA', 'lgB', 'lgC', 'lgD'].forEach(id => $(id).style.cssText = kStyle(5));
+function select(v) { sel = v; render(); }
+function fillStat() { let p = 0, f = 0; for (let v = 0; v < G.N; v++) { if (src[v] === 1) p++; else if (cur[v]) f++; } $('sFill').textContent = p + ' / ' + f; }
+function resetStats() { ['sTime', 'sTry', 'sBack'].forEach(i => $(i).textContent = '—'); fillStat(); $('solMsg').textContent = ''; $('solMsg').className = 'msg'; }
+const fromPuz = () => { cur = puz.slice(); src = puz.map(x => x ? 1 : 0); failed = new Set(); hist = []; now = -1; notes = new Uint32Array(G.N); };
+function setPuzzle(g) { stopAnim(); puz = Int8Array.from(g); fromPuz(); resetStats(); $('uqMsg').textContent = ''; render(); rate(); }
+function apply(r) { cur = Int8Array.from(r.grid); src = cur.map((x, v) => puz[v] ? 1 : x ? 2 : 0); failed = new Set(r.fail || []); hist = []; now = -1; notes = new Uint32Array(G.N); render(); }
+
+/* ---- Efeitos ---- */
+function win(txt) {
+  const n = G.n; cells.forEach((el, v) => { el.style.setProperty('--d', ((v / n | 0) + v % n) * 35 + 'ms'); el.classList.remove('win'); void el.offsetWidth; el.classList.add('win'); });
+  const bn = $('banner'); $('bannerTxt').textContent = txt; bn.classList.remove('go'); void bn.offsetWidth; bn.classList.add('go'); sfx.win();
+  setTimeout(() => cells.forEach(el => el.classList.remove('win')), 2200);
+}
+/* ao terminar, tira a classe da animação: senão ela recomeça quando a aba JOGAR volta a aparecer */
+$('banner').addEventListener('animationend', e => e.currentTarget.classList.remove('go'));
+B.addEventListener('animationend', e => e.target.classList.remove('win'));
+$('screen').addEventListener('animationend', e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('shake'); });
+function lose() { const s = $('screen'); s.classList.remove('shake'); void s.offsetWidth; s.classList.add('shake'); sfx.fail(); }
+
+/* ---- Dificuldade ---- */
+function rate() {
+  const c = classify(G, puz), bd = $('dBadge');
+  bd.textContent = c.label.toUpperCase(); bd.className = 'badge lv' + c.level; $('dMeter').className = 'meter lv' + c.level;
+  [...$('dMeter').children].forEach((i, k) => i.classList.toggle('on', k <= c.level));
+  $('dWhy').textContent = c.why + (c.sol ? ` Solução: ${c.sol}.` : '') + (c.sol === 'mais de uma' ? ' Com várias soluções, a nota vale para achar uma delas.' : '');
+}
+
+/* ---- Resolver ---- */
+function report(r, ms, a) {
+  $('sTime').textContent = fms(ms); $('sTry').textContent = nf(r.tries); $('sBack').textContent = nf(r.backs); fillStat();
+  const m = $('solMsg'); m.className = 'msg';
+  if (r.invalid) { m.className = 'msg err'; m.textContent = 'As pistas já têm conflito: dois vértices vizinhos com a mesma cor.'; lose(); return; }
+  if (r.ok) { const val = validate(G, cur); m.className = 'msg ok'; m.textContent = `${ALG[a]}: coloração própria completa. Validação: ${G.EDGES.length.toLocaleString('pt-BR')} arestas conferidas, ${val.bad} conflitos, ${val.empty} vértices sem cor.`; win('STAGE CLEAR!'); return; }
+  m.className = 'msg err';
+  if (r.aborted) m.textContent = 'Parou no limite de 3 milhões de tentativas sem concluir.';
+  else if (a === 'gr') m.textContent = `O guloso travou em ${r.fail.length} vértice${r.fail.length > 1 ? 's' : ''} (marcados com ×): não sobrou cor livre, e sem retrocesso a escolha ruim não pode ser desfeita. Tente o DSatur.`;
+  else m.textContent = 'Não existe coloração própria que respeite essas pistas.';
+  lose();
+}
+function doSolve() { stopAnim(); setMode('view'); const a = $('algo').value, t0 = performance.now(), r = solve(G, puz, a), ms = performance.now() - t0; apply(r); report(r, ms, a); }
+const spf = () => Math.pow(10, ($('speed').value - 25) / 75 * 3.3);
+function doAnim() {
+  if (anim) { stopAnim(); return; }
+  setMode('view');
+  const a = $('algo').value, t0 = performance.now(); solve(G, puz, a); const ms = performance.now() - t0;
+  const r = solve(G, puz, a, { log: true });
+  fromPuz(); anim = { a, r, ms, i: 0, acc: 0, tries: 0, backs: 0, depth: 0, raf: 0 };
+  $('anim').textContent = 'PULAR'; $('sTime').textContent = fms(ms); $('solMsg').className = 'msg'; $('solMsg').textContent = `Animando ${ALG[a]}…`;
+  anim.raf = requestAnimationFrame(frame);
+}
+function frame() {
+  const A = anim; if (!A) return; const L = A.r.log;
+  A.acc += spf(); let k = Math.floor(A.acc); A.acc -= k; let backed = false;
+  while (k-- > 0 && A.i < L.length) { const e = L[A.i++], v = e >> 5, c = e & 31; cur[v] = c; src[v] = c ? 2 : 0; now = v; if (c) { A.tries++; A.depth++; } else { A.backs++; A.depth--; backed = true; } }
+  sfx.tick(A.depth, backed);
+  $('sTry').textContent = nf(A.tries); $('sBack').textContent = nf(A.backs); render(); fillStat();
+  if (A.i >= L.length) stopAnim(); else A.raf = requestAnimationFrame(frame);
+}
+function stopAnim() {
+  const A = anim; if (!A) return; cancelAnimationFrame(A.raf); anim = null; $('anim').textContent = 'ANIMAR';
+  apply(A.r); report(A.r, A.ms, A.a);
+  if (A.r.trunc) $('solMsg').textContent += ' A animação mostra só os primeiros 300 mil passos; o resultado final foi aplicado.';
+}
+
+/* ---- Jogar e montar ---- */
+const mmss = ms => { const s = Math.floor(ms / 1000); return String(s / 60 | 0).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const bestKey = () => 'sdk_best_' + VK;
+const showBest = () => { const b = +store.get(bestKey()); $('pBest').textContent = b ? mmss(b) : '—'; };
+function setMode(m) {
+  mode = m; clearInterval(playTimer);
+  $('app').classList.toggle('modeplay', m === 'play');
+  $('play').setAttribute('aria-pressed', m === 'play'); $('play').textContent = m === 'play' ? 'SAIR DO JOGO' : 'JOGAR';
+  if (m === 'play') {
+    stopAnim(); fromPuz(); resetStats(); playT0 = Date.now(); $('pTime').textContent = '00:00';
+    playTimer = setInterval(() => $('pTime').textContent = mmss(Date.now() - playT0), 500);
+    $('solMsg').textContent = 'Modo jogo: toque numa célula vazia e escolha um número. Com ✎ ANOTAR ligado (ou tecla N), os números viram anotações pequenas. Conflitos ficam em vermelho.';
+    if (sel < 0 || puz[sel]) sel = puz.findIndex(x => !x);
+  }
+  render();
+}
+function entry(v, d) {
+  if (anim || d > G.n) return;
+  if (mode !== 'play' || src[v] === 1) return;
+  const snap = { v, x: cur[v], s: src[v], n: notes.slice() };
+  if (noteMode && d) { if (cur[v]) return; hist.push(snap); notes[v] ^= 1 << d; tone(notes[v] >> d & 1 ? 990 : 500, .04, 'square', .03); render(); return; }
+  if (!d && !cur[v]) { if (!notes[v]) return; hist.push(snap); notes[v] = 0; sfx.erase(); render(); return; }
+  hist.push(snap); cur[v] = d; src[v] = d ? 3 : 0;
+  if (d) { notes[v] = 0; for (const u of G.NB[v]) notes[u] &= ~(1 << d); }
+  render(); fillStat();
+  if (d && conflict(v)) sfx.bad(); else d ? sfx.place() : sfx.erase();
+  if (!cur.includes(0)) check(false);
+}
+function undo() { const h = hist.pop(); if (!h) return; cur[h.v] = h.x; src[h.v] = h.s; notes = h.n; sel = h.v; sfx.erase(); render(); fillStat(); }
+function setNote(on) { noteMode = on; const b = $('noteB'); if (b) { b.setAttribute('aria-pressed', on); } $('keys').classList.toggle('noting', on); }
+function check(manual) {
+  const { bad, empty } = validate(G, cur), m = $('solMsg');
+  if (empty) { m.className = 'msg'; m.textContent = `Faltam ${empty} células.` + (bad ? ` Há ${bad} aresta${bad > 1 ? 's' : ''} com conflito.` : ' Sem conflitos até agora.'); if (manual) bad ? sfx.bad() : sfx.place(); return; }
+  if (bad) { m.className = 'msg err'; m.textContent = `Tabuleiro cheio, mas há ${bad} aresta${bad > 1 ? 's' : ''} ligando vértices da mesma cor.`; lose(); return; }
+  const t = Date.now() - playT0; clearInterval(playTimer); $('pTime').textContent = mmss(t);
+  const b = +store.get(bestKey()), rec = !b || t < b; if (rec) store.set(bestKey(), t); showBest();
+  m.className = 'msg ok'; m.textContent = `Coloração própria completa em ${mmss(t)}! Nenhuma aresta liga duas cores iguais.` + (rec ? ' Novo recorde!' : '');
+  win(rec ? 'NEW RECORD!' : 'YOU WIN!');
+}
+document.addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return; if ($('app').hidden && $('sec-grafo').hidden) return;
+  const n = G.n, mv = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -n, ArrowDown: n }[e.key];
+  if (mv != null) { e.preventDefault(); const s = sel < 0 ? 0 : sel, t = s + mv; if (t >= 0 && t < G.N && !(mv === 1 && s % n === n - 1) && !(mv === -1 && s % n === 0)) select(t); return; }
+  if (sel < 0 || mode === 'view') return;
+  const k = e.key.toLowerCase(); let d = -1;
+  if (k === 'n' && mode === 'play') { e.preventDefault(); setNote(!noteMode); return; }
+  if (/^[1-9]$/.test(k)) d = +k; else if (/^[a-g]$/.test(k) && n === 16) d = k.charCodeAt(0) - 87; else if (['backspace', 'delete', '0', '.'].includes(k)) d = 0;
+  if (d >= 0) { e.preventDefault(); entry(sel, d); }
+});
+
+/* ---- Fase secreta: gatinhos ---- */
+const EYE = (c, p = '#0b0820') => `<circle cx="14" cy="21" r="2.7" fill="${c}"/><circle cx="26" cy="21" r="2.7" fill="${c}"/><circle cx="14" cy="21" r="1.4" fill="${p}"/><circle cx="26" cy="21" r="1.4" fill="${p}"/><circle cx="14.8" cy="20.1" r=".7" fill="#fff"/><circle cx="26.8" cy="20.1" r=".7" fill="#fff"/>`;
+const SLIT = c => `<ellipse cx="14" cy="21" rx="3" ry="3.2" fill="${c}"/><ellipse cx="26" cy="21" rx="3" ry="3.2" fill="${c}"/><ellipse cx="14" cy="21" rx=".9" ry="2.6" fill="#000"/><ellipse cx="26" cy="21" rx=".9" ry="2.6" fill="#000"/>`;
+const CATS = [
+  { f: '#ff9a3c', x: '<path d="M16.5 12.5l1 4M20 11.5v5M23.5 12.5l-1 4" stroke="#b8561a" stroke-width="1.8" stroke-linecap="round"/>', eye: EYE('#0b0820') },
+  { f: '#2b2b3a', s: '#a9a1d8', ear: '#5b4a7a', w: '#a9a1d8', m: '#a9a1d8', eye: SLIT('#ffe14d') },
+  { f: '#f4f1ff', ear: '#ff9ec7', eye: EYE('#3d8bff') },
+  { f: '#9aa3b5', x: '<path d="M11 26 1 24M11 28 1 30M29 26 39 24M29 28 39 30" stroke="#0b0820" stroke-width=".9"/>', eye: SLIT('#45e06a') },
+  { f: '#f1dfc2', ear: '#7a4a2a', x: '<ellipse cx="20" cy="26" rx="7" ry="5.4" fill="#7a4a2a" opacity=".85"/>', eye: EYE('#3d8bff'), m: '#f1dfc2', nose: '#2a1a10' },
+  { f: '#f4f1ff', x: '<path d="M7 20q3-8 10-5-1 6-8 8Z" fill="#ff9a3c"/><path d="M25 13q7-1 9 6-5 3-9-1Z" fill="#2b2b3a"/>', eye: EYE('#0b0820') },
+  { f: '#5b8cff', eye: '<path d="M11.3 20.5q2.7 2.8 5.4 0M23.3 20.5q2.7 2.8 5.4 0" stroke="#0b0820" fill="none" stroke-width="1.5" stroke-linecap="round"/>', after: '<text x="31" y="11" font-size="7" font-weight="700" fill="#e8e4ff">z</text>' },
+  { f: '#ff7fc4', x: '<path d="M20 13.8c-1.1-1.7-3.6-.8-2.7 1.2L20 17.6l2.7-2.6c.9-2-1.6-2.9-2.7-1.2Z" fill="#ff2f6d"/>', eye: EYE('#0b0820'), after: '<ellipse cx="10.5" cy="26" rx="2.4" ry="1.4" fill="#ff2f6d" opacity=".55"/><ellipse cx="29.5" cy="26" rx="2.4" ry="1.4" fill="#ff2f6d" opacity=".55"/>' },
+  { f: '#6be07a', eye: EYE('#0b0820'), after: '<path d="M18.5 29.4h3v1.8a1.5 1.5 0 0 1-3 0Z" fill="#ff5c8a"/>' }
+];
+const catSym = (c, k) => `<symbol id="cat${k + 1}" viewBox="0 0 40 40"><path d="M6 17 9 3 18 11Z M34 17 31 3 22 11Z" fill="${c.f}" stroke="${c.s || '#0b0820'}" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 13 10.5 6.5 15 10.5Z M31 13 29.5 6.5 25 10.5Z" fill="${c.ear || '#ff9ec7'}"/><ellipse cx="20" cy="23" rx="15" ry="13" fill="${c.f}" stroke="${c.s || '#0b0820'}" stroke-width="1.3"/>${c.x || ''}${c.eye}<path d="M18.4 26.2h3.2L20 28.2Z" fill="${c.nose || '#ff6b9a'}"/><path d="M20 28.2q-1.6 2.6-3.6 1.2M20 28.2q1.6 2.6 3.6 1.2" fill="none" stroke="${c.m || '#0b0820'}" stroke-width="1.1" stroke-linecap="round"/><path d="M12 26 4 25M12 28 4 29.5M28 26 36 25M28 28 36 29.5" stroke="${c.w || '#0b0820'}" stroke-width=".8" stroke-linecap="round" opacity=".75"/>${c.after || ''}</symbol>`;
+document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${CATS.map(catSym).join('')}</defs></svg>`);
+const catUse = c => `<svg class="cat" role="img" aria-label="gato ${c}"><use href="#cat${c}"/></svg>`;
+/* 4 tabuleiros clássicos com 17 pistas e solução única (conferidos pelo contador de soluções do app);
+   embaralhar símbolos, linhas, colunas, faixas e transpor preserva a solução única */
+const SEEDS17 = ['000000010400000000020000000000050407008000300001090000300400200050100000000806000', '000000012000035000000600070700000300000400800100000000000120000080000040050000600', '000000012003600000000007000410020000000500300700000600280000040000300500000000000', '000000012008030000000000040120500000000004700060000000507000300000620000000100000'];
+function catPuzzle() {
+  const g = [...SEEDS17[Math.random() * SEEDS17.length | 0]].map(Number), sym9 = [0, ...shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9])];
+  const ord = () => shuffle([0, 1, 2]).flatMap(b => shuffle([0, 1, 2]).map(i => b * 3 + i));
+  const rows = ord(), cols = ord(), tr = Math.random() < .5, out = new Int8Array(81);
+  for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) { const x = g[rows[r] * 9 + cols[c]]; out[tr ? c * 9 + r : r * 9 + c] = sym9[x]; }
+  return out;
+}
+function unlockSecret() { if (![...$('variant').options].some(o => o.value === 'gatos')) $('variant').insertAdjacentHTML('beforeend', `<option value="gatos">${VARS.gatos.name}</option>`); }
+$('secret').addEventListener('click', () => {
+  unlockSecret(); showTab('jogar', true); setVariant('gatos'); setMode('play'); toBoard();
+  const bn = $('banner'); $('bannerTxt').textContent = 'FASE SECRETA!'; bn.classList.remove('go'); void bn.offsetWidth; bn.classList.add('go');
+  [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, .1, 'square', .05, i * .08));
+});
+
+/* ---- Variantes e controles ---- */
+const RULES = {
+  classico: ['Cada linha, cada coluna e cada bloco 3×3 tem os números de 1 a 9, sem repetir.'],
+  x: ['Tudo do clássico: linhas, colunas e blocos 3×3 sem repetir.', 'Regra extra: as <span class="vh">duas diagonais principais</span> (fundo ciano no tabuleiro) também têm 1 a 9 sem repetir.', 'No grafo: cada diagonal vira mais um clique K9, então as células das diagonais ganham vizinhos. O centro, que está nas duas, tem o maior grau.'],
+  hyper: ['Tudo do clássico: linhas, colunas e blocos 3×3 sem repetir.', 'Regra extra: <span class="vh">quatro janelas 3×3</span> (fundo roxo no tabuleiro) também têm 1 a 9 sem repetir. Elas ficam deslocadas, cruzando os blocos normais.', 'No grafo: cada janela é mais um clique K9; só as células dentro delas ganham vizinhos.'],
+  mini: ['Versão de treino: tabuleiro 4×4 com os números de 1 a 4.', 'Cada linha, cada coluna e cada bloco 2×2 tem 1 a 4 sem repetir.', 'No grafo: só 16 vértices, por isso é sempre Fácil.'],
+  gatos: ['Mesmas regras do clássico, mas com <span class="vh">9 gatinhos</span> no lugar dos números: cada linha, coluna e bloco 3×3 tem os 9 gatos, sem repetir.', 'Só 17 pistas: é o mínimo possível para um Sudoku ter solução única (provado em 2012). A solução é única, conferida pelo app.', 'No teclado físico, as teclas 1 a 9 escolhem o gato com aquele número no canto.', 'No grafo: o mesmo do clássico, com cada gato sendo uma cor.'],
+  giga: ['Tabuleiro 16×16 com 16 símbolos: 1 a 9 e as letras A a G (A = 10, B = 11 … G = 16).', 'Cada linha, cada coluna e cada bloco 4×4 tem os 16 símbolos, sem repetir.', 'No teclado físico, digite as letras A a G.', 'No grafo: 256 vértices; a busca é bem mais pesada.']
+};
+function rules() {
+  const c = VARS[VK], d = G.deg, mn = Math.min(...d), mx = Math.max(...d);
+  $('vRules').innerHTML = `<h4>${c.name.toUpperCase()}</h4><ul>${RULES[VK].map(t => `<li>${t}</li>`).join('')}</ul><p class="g">Grafo: ${G.N} vértices, ${G.EDGES.length.toLocaleString('pt-BR')} arestas, grau ${mn === mx ? mn : mn + ' a ' + mx}, ${G.n} cores.</p>`;
+}
+const ALGO_INFO = {
+  ds: { t: 'BACKTRACKING COM DSATUR', li: [
+    '<span class="vh">Ideia:</span> colorir primeiro o vértice mais "apertado", ou seja, o que tem mais cores diferentes já usadas pelos vizinhos (maior grau de saturação).',
+    '<span class="vh">Passo a passo:</span> escolhe esse vértice, tenta a menor cor livre e segue. Se algum vértice fica sem nenhuma cor possível (saturação = n), volta atrás e troca a última escolha.',
+    '<span class="vh">Desempate:</span> entre vértices igualmente saturados, escolhe o que tem mais vizinhos ainda sem cor.',
+    '<span class="vh">Por que é bom:</span> começa pelas células quase decididas, então costuma acertar de primeira e descobre becos sem saída cedo. É o mais rápido dos três.',
+    '<span class="vh">Garante solução?</span> Sim: com o retrocesso, se existir uma coloração, ele acha.'] },
+  bt: { t: 'BACKTRACKING SIMPLES', li: [
+    '<span class="vh">Ideia:</span> tentativa e erro organizada, sem nenhuma esperteza na escolha da célula.',
+    '<span class="vh">Passo a passo:</span> percorre as células vazias em ordem fixa (da esquerda para a direita, de cima para baixo), coloca a menor cor que não conflita com os vizinhos e avança. Se uma célula não aceita nenhuma cor, volta à anterior e tenta a próxima cor dela.',
+    '<span class="vh">Por que é lento:</span> pode escolher cedo uma célula com muitas opções e só perceber o erro bem mais adiante, refazendo muito trabalho.',
+    '<span class="vh">Garante solução?</span> Sim, mas pode levar milhares de tentativas a mais que o DSatur.'] },
+  gr: { t: 'GULOSO WELSH-POWELL', li: [
+    '<span class="vh">Ideia:</span> clássico algoritmo guloso de coloração de grafos: decidir cada vértice uma vez só e nunca voltar atrás.',
+    '<span class="vh">Passo a passo:</span> ordena os vértices vazios do maior para o menor grau (vizinhos ainda sem cor) e dá a cada um a menor cor livre.',
+    '<span class="vh">Por que costuma falhar:</span> uma escolha que parecia boa pode deixar outro vértice sem nenhuma cor possível, e sem retrocesso não há como consertar. As células que travam aparecem com ×.',
+    '<span class="vh">Garante solução?</span> Não. Ele é muito rápido, mas serve para mostrar por que o retrocesso é necessário no Sudoku.'] }
+};
+function algoInfo() { const a = ALGO_INFO[$('algo').value]; $('aRules').innerHTML = `<h4>${a.t}</h4><ul>${a.li.map(t => `<li>${t}</li>`).join('')}</ul>`; }
+$('algo').addEventListener('change', algoInfo); algoInfo();
+$('aHelp').addEventListener('click', () => { const r = $('aRules'); r.hidden = !r.hidden; $('aHelp').setAttribute('aria-expanded', !r.hidden); $('aHelp').setAttribute('aria-pressed', !r.hidden); });
+$('vHelp').addEventListener('click', () => { const r = $('vRules'); r.hidden = !r.hidden; $('vHelp').setAttribute('aria-expanded', !r.hidden); $('vHelp').setAttribute('aria-pressed', !r.hidden); });
+$('variant').innerHTML = Object.entries(VARS).filter(([, v]) => !v.secret).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
+function syncN(v) { const c = VARS[VK]; v = Math.max(c.min, Math.min(G.N, Math.round(+v || c.def))); $('nclues').value = v; $('nrange').value = v; }
+function setVariant(k, fresh = true) {
+  stopAnim(); if (mode !== 'view') { mode = 'view'; setMode('view'); }
+  if (VARS[k].secret) unlockSecret();
+  VK = k; G = buildGraph(k); $('variant').value = k; sel = -1; puz = new Int8Array(G.N); fromPuz();
+  const c = VARS[k]; ['nrange', 'nclues'].forEach(id => { $(id).min = c.min; $(id).max = G.N; }); syncN(c.def);
+  buildBoard(); showBest(); facts(); rules(); gDraw();
+  B.classList.toggle('gatos', k === 'gatos'); $('uniq').disabled = k === 'gatos';
+  if (fresh && k === 'gatos') { setPuzzle(catPuzzle()); $('genMsg').textContent = 'Fase secreta: 17 gatinhos, o mínimo possível para solução única. Boa sorte!'; return; }
+  if (fresh) { if (k === 'classico') setPuzzle(EX); else setPuzzle(makePuzzle(G, c.def, false).g); $('genMsg').textContent = k === 'classico' ? 'Exemplo da Figura 1 do enunciado: 30 pistas.' : `${c.name}: tabuleiro com ${c.def} pistas.`; }
+}
+$('variant').addEventListener('change', e => { setVariant(e.target.value); sfx.gen(); });
+$('nrange').addEventListener('input', e => { syncN(e.target.value); pending(); });
+$('nclues').addEventListener('change', e => { syncN(e.target.value); pending(); });
+let genT = 0;
+function generate(auto) {
+  stopAnim(); syncN($('nclues').value); clearTimeout(genT);
+  if (VK === 'gatos') { const pl = mode === 'play'; setPuzzle(catPuzzle()); if (pl) setMode('play'); sfx.gen(); $('genMsg').textContent = 'Novo tabuleiro de gatinhos: 17 pistas e solução única.'; return; }
+  const k = +$('nclues').value, u = $('uniq').checked, m = $('genMsg');
+  m.textContent = u ? 'Gerando e testando unicidade…' : 'Gerando…'; $('gen').disabled = true;
+  genT = setTimeout(() => {
+    const t0 = performance.now(); let p = makePuzzle(G, k, u), tries = 1;
+    while (u && p.clues > k && performance.now() - t0 < 3000) { const q = makePuzzle(G, k, u); tries++; if (q.clues < p.clues) p = q; }
+    const ms = performance.now() - t0;
+    if (mode !== 'view') setMode('view');
+    setPuzzle(p.g); $('gen').disabled = false; if (!auto) sfx.gen();
+    let s = `Tabuleiro com ${p.clues} pistas gerado em ${fms(ms)}.`;
+    if (u && p.clues > k) s += ` Não deu para chegar a ${k} mantendo a solução única (${tries} tentativa${tries > 1 ? 's' : ''} em 3 s); o melhor foi ${p.clues}.`;
+    else if (u) s += ' A solução é única.';
+    else s += ' Existe ao menos uma solução, pois as pistas vêm de um tabuleiro completo.';
+    m.textContent = s;
+  }, auto ? 350 : 30);
+}
+$('gen').addEventListener('click', () => generate(false));
+$('uniq').addEventListener('change', pending);
+function pending() { $('genMsg').textContent = `Aperte GERAR para criar um tabuleiro com ${$('nclues').value} pistas${$('uniq').checked ? ' e solução única' : ''}.`; }
+$('solve').addEventListener('click', doSolve);
+$('anim').addEventListener('click', doAnim);
+$('clr').addEventListener('click', () => { stopAnim(); if (mode !== 'view') setMode('view'); fromPuz(); resetStats(); render(); });
+const setView = v => { view = v; $('vNum').setAttribute('aria-pressed', v === 'num'); $('vCor').setAttribute('aria-pressed', v === 'cor'); render(); };
+$('vNum').addEventListener('click', () => setView('num'));
+$('vCor').addEventListener('click', () => setView('cor'));
+function toBoard() { if (window.innerWidth >= 900) return; const nav = document.querySelector('.tabs'), y = $('screen').getBoundingClientRect().top + window.scrollY - nav.offsetHeight - 8; window.scrollTo({ top: y, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+$('play').addEventListener('click', () => { setMode(mode === 'play' ? 'view' : 'play'); if (mode === 'play') toBoard(); });
+$('uq').addEventListener('click', () => {
+  const m = $('uqMsg'); m.className = 'msg'; m.textContent = 'Contando soluções…';
+  setTimeout(() => {
+    const t0 = performance.now(), r = countSol(G, puz, 2, 3e6), ms = fms(performance.now() - t0);
+    if (r.aborted) m.textContent = `Inconclusivo: limite de 3 milhões de tentativas atingido (${ms}).`;
+    else if (r.n === 0) { m.className = 'msg err'; m.textContent = `Sem solução (${ms}).`; }
+    else if (r.n === 1) { m.className = 'msg ok'; m.textContent = `Solução única: a busca percorreu a árvore inteira e achou só uma (${ms}).`; }
+    else m.textContent = `Mais de uma solução: achei pelo menos 2 colorações diferentes (${ms}).`;
+  }, 30);
+});
+
+/* ---- Grafo (SVG) ---- */
+const gs = $('gsvg'); let gLay = 'grid', gN = [], gE = [], gL = [], gEc = [];
+function facts() {
+  const d = G.deg, mn = Math.min(...d), mx = Math.max(...d);
+  $('facts').innerHTML = [[G.N, 'Vértices'], [G.EDGES.length.toLocaleString('pt-BR'), 'Arestas'], [mn === mx ? mn : mn + '–' + mx, 'Grau dos vértices'], [G.n, 'Número cromático']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+}
+function gDraw() {
+  const W = gs.clientWidth, H = gs.clientHeight; if (!W || !H) return;
+  const n = G.n, S = Math.min(W, H), ox = (W - S) / 2, oy = (H - S) / 2, cx = W / 2, cy = H / 2, P = []; let r;
+  if (gLay === 'grid') { const pad = S * .06, cs = (S - 2 * pad) / n; r = cs * .28; for (let v = 0; v < G.N; v++) P.push([ox + pad + (v % n + .5) * cs, oy + pad + ((v / n | 0) + .5) * cs]); }
+  else { const R = S / 2 - 20; r = Math.max(2.5, Math.min(10, R * Math.PI * 2 / G.N * .36)); for (let v = 0; v < G.N; v++) { const a = v / G.N * Math.PI * 2 - Math.PI / 2; P.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]); } }
+  const f = x => x.toFixed(1);
+  const e = G.EDGES.map(([a, b]) => {
+    const [x1, y1] = P[a], [x2, y2] = P[b]; let qx = (x1 + x2) / 2, qy = (y1 + y2) / 2;
+    if (gLay === 'grid') {
+      const d = Math.hypot(x2 - x1, y2 - y1), ra = a / n | 0, ca = a % n, rb = b / n | 0, cb = b % n;
+      if (ra === rb) qy = y1 - d * .22; else if (ca === cb) qx = x1 - d * .22;
+      else if ((ra === ca && rb === cb) || (ra + ca === n - 1 && rb + cb === n - 1)) { qx += (y2 - y1) * .18; qy -= (x2 - x1) * .18; }
+    } else { qx = (qx + cx) / 2; qy = (qy + cy) / 2; }
+    return `<path class="e" d="M${f(x1)} ${f(y1)}Q${f(qx)} ${f(qy)} ${f(x2)} ${f(y2)}"/>`;
+  }).join('');
+  const nd = P.map(([x, y], v) => `<circle class="n" data-v="${v}" cx="${f(x)}" cy="${f(y)}" r="${f(r)}"><title>Vértice ${v} (linha ${(v / n | 0) + 1}, coluna ${v % n + 1})</title></circle>`).join('');
+  const l = r >= 9 ? P.map(([x, y]) => `<text class="lbl" x="${f(x)}" y="${f(y)}"></text>`).join('') : '';
+  gs.innerHTML = `<g>${e}</g><g>${nd}</g><g>${l}</g>`;
+  gE = [...gs.querySelectorAll('.e')]; gN = [...gs.querySelectorAll('.n')]; gL = [...gs.querySelectorAll('.lbl')]; gEc = [];
+  gUpdate();
+}
+function gUpdate() {
+  if (gN.length !== G.N) return;
+  const nb = sel >= 0 ? new Set(G.NB[sel]) : null; gs.classList.toggle('hs', sel >= 0);
+  for (let v = 0; v < G.N; v++) {
+    const x = cur[v], el = gN[v];
+    el.style.fill = x ? `var(--c${x})` : '';
+    el.setAttribute('class', 'n' + (x ? '' : ' emp') + (v === sel ? ' sel' : '') + (nb && v !== sel && !nb.has(v) ? ' dim' : '') + (v === now ? ' now' : ''));
+    if (gL[v]) { gL[v].textContent = sym(x); gL[v].style.fill = x ? `var(--t${x})` : '#fff'; }
+  }
+  for (let i = 0; i < G.EDGES.length; i++) {
+    const [a, b] = G.EDGES[i], c = 'e' + (sel === a || sel === b ? ' hi' : '') + (cur[a] && cur[a] === cur[b] ? ' bad' : '');
+    if (gEc[i] !== c) { gE[i].setAttribute('class', c); gEc[i] = c; }
+  }
+  info();
+}
+const chips = a => a.length ? a.map(c => `<i class="chip" style="${kStyle(c)}">${sym(c)}</i>`).join('') : 'nenhuma';
+function info() {
+  const el = $('ginfo');
+  if (sel < 0) { el.innerHTML = '<p class="lead" style="margin:0">Selecione um vértice para ver a que cliques ele pertence e quais cores os vizinhos já bloqueiam.</p>'; return; }
+  const n = G.n, r = sel / n | 0, c = sel % n, x = cur[sel], used = [...new Set(G.NB[sel].map(u => cur[u]).filter(Boolean))].sort((p, q) => p - q);
+  const free = [...Array(n)].map((_, i) => i + 1).filter(k => !used.includes(k));
+  const tipo = src[sel] === 1 ? 'pista (cor fixa)' : src[sel] === 2 ? 'colorido pelo algoritmo' : src[sel] === 3 ? 'jogada sua' : 'sem cor';
+  const us = G.unitsOf[sel].map(i => G.units[i].t); const cnt = {}; us.forEach(t => cnt[t] = (cnt[t] || 0) + 1);
+  const pert = Object.entries(cnt).map(([t, k]) => k > 1 ? `${k} ${t}s` : t).join(', ');
+  el.innerHTML = `<h3>VÉRTICE ${sel}: LINHA ${r + 1}, COLUNA ${c + 1}</h3><dl class="kv">
+<dt>Cliques</dt><dd>${pert}</dd>
+<dt>Grau</dt><dd>${G.deg[sel]}</dd>
+<dt>Situação</dt><dd>${tipo}</dd>
+<dt>Cor atual</dt><dd>${x ? chips([x]) : 'nenhuma'}</dd>
+<dt>Cores nos vizinhos</dt><dd>${chips(used)}</dd>
+<dt>Cores possíveis</dt><dd>${chips(free)}</dd>
+<dt>Saturação</dt><dd>${used.length} de ${n}</dd></dl>`;
+}
+gs.addEventListener('click', e => { const v = e.target.dataset && e.target.dataset.v; if (v != null) select(+v); });
+const gro = new ResizeObserver(gDraw); gro.observe(gs);
+const setLay = l => { gLay = l; $('lGrid').setAttribute('aria-pressed', l === 'grid'); $('lCirc').setAttribute('aria-pressed', l === 'circ'); gDraw(); };
+$('lGrid').addEventListener('click', () => setLay('grid'));
+$('lCirc').addEventListener('click', () => setLay('circ'));
+
+/* ---- Árvore de busca (canvas) ---- */
+const tCan = $('tCan'), pCan = $('pCan');
+function prepCanvas(cv) { const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H); return { x, W, H }; }
+function makeTree() {
+  const a = $('tAlgo').value, r = solve(G, puz, a, { log: true, max: 3e6 }), T = buildTree(r.log, 25000);
+  const opt = new Uint8Array(T.cnt); { const S = State(G, puz); let k = 1; for (const e of (r.log || [])) { const v = e >> 5, c = e & 31; if (c) { if (k < T.cnt) opt[k] = PC[G.full & ~S.forb[v]]; k++; S.set(v, c); } else S.unset(v); if (k > T.cnt) break; } }
+  const kids = new Uint16Array(T.cnt); for (let i = 1; i < T.cnt; i++) kids[T.P[i]]++;
+  lastTree = { a, r, T, opt, kids }; drawTree(); drawProfile();
+  let forced = 0; for (let i = 1; i < T.cnt; i++) if (opt[i] === 1) forced++;
+  const dec = T.cnt - 1, pf = dec ? Math.round(forced / dec * 100) : 0;
+  $('tFind').textContent = !dec ? 'O tabuleiro já está completo: não há decisões a tomar.'
+    : r.backs === 0 ? `Nenhum retrocesso: nas ${dec} decisões o ${ALG[a]} acertou de primeira, por isso a árvore é uma linha reta. ${forced} delas (${pf}%) eram forçadas, com só 1 cor possível.`
+    : `${nf(r.backs)} retrocessos: a busca entrou em ramos errados e precisou voltar. Só ${pf}% das decisões eram forçadas (1 cor possível); nas outras o algoritmo teve que chutar.`;
+  const L = r.log || []; let dead = 0; for (let i = 0; i < L.length; i++) if ((L[i] & 31) && i + 1 < L.length && !(L[i + 1] & 31)) dead++;
+  const depth = r.ok ? puz.reduce((s, x) => s + (x ? 0 : 1), 0) : T.maxD;
+  const st = [[nf(r.tries), 'Nós (tentativas)'], [nf(dead), 'Becos sem saída'], [nf(r.backs), 'Retrocessos'], [depth, r.ok ? 'Profundidade da solução' : 'Profundidade máxima']];
+  $('tStats').innerHTML = st.map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  $('tMsg').textContent = (T.trunc ? `A árvore tem ${nf(r.tries)} nós; o desenho mostra os primeiros 25 mil. ` : '') + (r.log && r.trunc ? 'O registro passou de 300 mil passos e foi cortado. ' : '') + (!r.ok ? 'A busca não chegou a uma solução. ' : '') + `${ALG[a]} no tabuleiro atual.`;
+}
+function drawTree() {
+  if (!lastTree) return; const { T } = lastTree, { x, W, H } = prepCanvas(tCan), ml = 46, mr = 16, mt = 18, mb = 16;
+  /* espaçamento entre folhas limitado a 36 px e árvore centralizada: árvores estreitas não se esticam pela tela toda */
+  const span = W - ml - mr, sx = T.leaves > 1 ? Math.min(36, span / (T.leaves - 1)) : 0, x0 = ml + (span - sx * Math.max(0, T.leaves - 1)) / 2;
+  const sy = T.maxD ? (H - mt - mb) / T.maxD : 0;
+  const X = i => x0 + ((T.lo[i] + T.hi[i]) / 2) * sx, Y = i => mt + T.D[i] * sy;
+  x.font = '13px "Chakra Petch", sans-serif'; x.fillStyle = '#a9a1d8'; x.strokeStyle = '#241d5c'; x.lineWidth = 1;
+  [0, .5, 1].forEach(t => { const d = Math.round(t * T.maxD), yy = mt + d * sy; x.beginPath(); x.moveTo(ml, yy); x.lineTo(W - mr, yy); x.stroke(); x.fillText(String(d), 8, yy + 4); });
+  x.lineWidth = T.cnt > 8000 ? .5 : 1.2; x.strokeStyle = 'rgba(61,111,217,.85)'; x.beginPath();
+  for (let i = 1; i < T.cnt; i++) { const p = T.P[i]; if (T.onPath[i]) continue; x.moveTo(X(p), Y(p)); x.lineTo(X(i), Y(i)); }
+  x.stroke();
+  if (lastTree.opt && T.cnt <= 3000) {
+    const seen = new Uint8Array(T.cnt), len = Math.max(6, Math.min(16, sy * .9)); x.strokeStyle = '#8a83b8'; x.lineWidth = 1; x.setLineDash([3, 3]); x.beginPath();
+    for (let i = 1; i < T.cnt; i++) { const p = T.P[i]; if (seen[p]) continue; seen[p] = 1; const left = lastTree.opt[i] - lastTree.kids[p];
+      for (let k = 0; k < left; k++) { const dx = (k % 2 ? -1 : 1) * (6 + 5 * (k >> 1)); x.moveTo(X(p), Y(p)); x.lineTo(X(p) + dx, Y(p) + len); } }
+    x.stroke(); x.setLineDash([]);
+  }
+  x.lineWidth = 3; x.strokeStyle = '#45e06a'; x.beginPath();
+  for (let i = 1; i < T.cnt; i++) if (T.onPath[i]) { const p = T.P[i]; x.moveTo(X(p), Y(p)); x.lineTo(X(i), Y(i)); }
+  x.stroke();
+  if (T.cnt <= 400) for (let i = 1; i < T.cnt; i++) { x.fillStyle = T.onPath[i] ? '#45e06a' : '#3b6fd9'; x.beginPath(); x.arc(X(i), Y(i), 2.6, 0, 7); x.fill(); }
+  if (T.cnt < 12000) { x.fillStyle = '#ff3b5c'; const r = T.cnt > 1000 ? 1.8 : 4; for (let i = 1; i < T.cnt; i++) if (!T.kid[i] && !T.onPath[i]) { x.beginPath(); x.arc(X(i), Y(i), r, 0, 7); x.fill(); } }
+  x.fillStyle = '#ffe14d'; x.beginPath(); x.arc(X(0), Y(0), 5, 0, 7); x.fill();
+  x.fillStyle = '#f3efff'; x.fillText('raiz', X(0) + 10, Y(0) + 5);
+  if (!T.trunc && lastTree.r.ok) { const leaf = [...Array(T.cnt).keys()].find(i => T.onPath[i] && !T.kid[i]); if (leaf != null) { const tx = X(leaf), lbl = 'solução'; x.fillStyle = '#45e06a'; x.fillText(lbl, tx + 10 + x.measureText(lbl).width > W ? tx - x.measureText(lbl).width - 10 : tx + 10, Y(leaf)); } }
+  x.fillStyle = '#a9a1d8'; x.fillText('profundidade', ml, H - 2);
+}
+let prof = null;
+function drawProfile() {
+  if (!lastTree) return; const L = lastTree.r.log || [], { x, W, H } = prepCanvas(pCan), ml = 44, mr = 12, mt = 10, mb = 26, w = W - ml - mr, h = H - mt - mb;
+  const cols = Math.max(1, Math.floor(w)), mn = new Float32Array(cols).fill(1e9), mx = new Float32Array(cols).fill(-1); let d = 0, maxD = 1;
+  const steps = L.length || 1;
+  for (let i = 0; i < L.length; i++) { d += (L[i] & 31) ? 1 : -1; if (d > maxD) maxD = d; const c = Math.min(cols - 1, Math.floor(i / steps * cols)); if (d < mn[c]) mn[c] = d; if (d > mx[c]) mx[c] = d; }
+  x.strokeStyle = '#241d5c'; x.fillStyle = '#a9a1d8'; x.font = '13px "Chakra Petch", sans-serif'; x.lineWidth = 1;
+  [0, .5, 1].forEach(t => { const yy = mt + h - t * h; x.beginPath(); x.moveTo(ml, yy); x.lineTo(ml + w, yy); x.stroke(); x.fillText(String(Math.round(t * maxD)), 6, yy + 4); });
+  x.fillText('passo 1', ml, H - 6); const lab = nf(steps); x.fillText(lab, ml + w - x.measureText(lab).width, H - 6);
+  x.strokeStyle = '#ff2fa0'; x.lineWidth = 2; x.beginPath();
+  for (let c = 0; c < cols; c++) { if (mx[c] < 0) continue; const xx = ml + c + .5; x.moveTo(xx, mt + h - mn[c] / maxD * h); x.lineTo(xx, mt + h - mx[c] / maxD * h - (mn[c] === mx[c] ? 1 : 0)); }
+  x.stroke(); prof = { ml, w, mt, h, steps, maxD, L };
+}
+pCan.addEventListener('pointermove', e => {
+  const t = $('pTip'); if (!prof) return; const r = pCan.getBoundingClientRect(), px = e.clientX - r.left;
+  if (px < prof.ml || px > prof.ml + prof.w) { t.style.display = 'none'; return; }
+  const i = Math.min(prof.steps - 1, Math.floor((px - prof.ml) / prof.w * prof.steps)); let d = 0; for (let k = 0; k <= i && k < prof.L.length; k++) d += (prof.L[k] & 31) ? 1 : -1;
+  t.style.display = 'block'; t.textContent = `passo ${nf(i + 1)}: ${d} vértices coloridos`; t.style.left = Math.min(px + 12, r.width - t.offsetWidth - 4) + 'px'; t.style.top = '8px';
+});
+pCan.addEventListener('pointerleave', () => $('pTip').style.display = 'none');
+$('tGo').addEventListener('click', makeTree);
+const tro = new ResizeObserver(() => { drawTree(); drawProfile(); }); tro.observe(tCan);
+
+/* ---- Laboratório ---- */
+const CA = { bt: '#ff4fa3', ds: '#0ea5c4' }, CB = { uq: '#9b72ff', gr: '#c58c00' };
+$('kA').innerHTML = `<span><i style="background:${CA.bt}"></i>Backtracking simples</span><span><i style="background:${CA.ds}"></i>DSatur</span>`;
+$('kB').innerHTML = `<span><i style="background:${CB.uq}"></i>Com solução única</span><span><i style="background:${CB.gr}"></i>Guloso resolveu</span>`;
+let LAB = null, labRun = 0;
+const med = a => { const s = [...a].sort((p, q) => p - q), k = s.length; return k ? (k % 2 ? s[k >> 1] : (s[k / 2 - 1] + s[k / 2]) / 2) : 0; };
+async function runLab() {
+  if (labRun) { labRun = 0; return; }
+  const id = labRun = Date.now(), per = +$('labN').value, step = +$('labS').value, c = VARS[VK], ks = [];
+  for (let k = c.min; k <= G.N; k += step) ks.push(k);
+  if (ks[ks.length - 1] !== G.N) ks.push(G.N);
+  const pts = [], csv = ['variante,pistas,tabuleiro,algoritmo,resolveu,tentativas,retrocessos,tempo_ms,solucao_unica'], tot = ks.length * per; let done = 0, tick = performance.now();
+  $('labGo').textContent = 'PARAR'; $('labMsg').textContent = 'Rodando…';
+  const maxT = G.n === 16 ? 3e5 : 1e6;
+  for (const k of ks) {
+    const P = { k, bt: [], ds: [], uq: 0, gr: 0, ab: 0, n: 0 };
+    for (let i = 0; i < per; i++) {
+      if (labRun !== id) { $('labGo').textContent = 'RODAR'; $('labMsg').textContent = 'Interrompido.'; return; }
+      const g = makePuzzle(G, k, false).g, cs = countSol(G, g, 2, 2e5), un = !cs.aborted && cs.n === 1;
+      for (const a of ['bt', 'ds', 'gr']) {
+        const t0 = performance.now(), r = solve(G, g, a, { max: maxT }), ms = performance.now() - t0;
+        if (a === 'gr') { if (r.ok) P.gr++; } else { P[a].push(r.tries); if (r.aborted) P.ab++; }
+        csv.push([VK, k, i + 1, a, r.ok ? 1 : 0, r.tries, r.backs, ms.toFixed(3), cs.aborted ? '' : un ? 1 : 0].join(','));
+      }
+      if (un) P.uq++; P.n++; done++;
+      if (performance.now() - tick > 40) { $('labBar').style.width = (done / tot * 100) + '%'; $('labMsg').textContent = `${done} de ${tot} tabuleiros…`; await new Promise(r => setTimeout(r, 0)); tick = performance.now(); }
+    }
+    pts.push({ k, n: P.n, bt: med(P.bt), ds: med(P.ds), uq: P.uq / P.n * 100, gr: P.gr / P.n * 100, ab: P.ab });
+  }
+  labRun = 0; $('labGo').textContent = 'RODAR'; $('labBar').style.width = '100%';
+  LAB = { pts, csv: csv.join('\n'), per, variant: c.name };
+  const abT = pts.reduce((s, p) => s + p.ab, 0);
+  $('labMsg').textContent = `${c.name}: ${tot} tabuleiros, ${per} por quantidade de pistas.` + (abT ? ` ${abT} busca${abT > 1 ? 's pararam' : ' parou'} no limite de ${nf(maxT)} tentativas (contam como o limite na mediana).` : '');
+  $('csvBox').value = LAB.csv; labTable(); labFind(); drawCharts();
+}
+function labTable() {
+  $('labT').tBodies[0].innerHTML = LAB.pts.map(p => `<tr><td>${p.k}</td><td>${p.n}</td><td>${nf(p.bt)}</td><td>${nf(p.ds)}</td><td>${Math.round(p.uq)}%</td><td>${Math.round(p.gr)}%</td></tr>`).join('');
+}
+function labFind() {
+  const P = LAB.pts, pk = P.reduce((a, b) => b.bt > a.bt ? b : a, P[0]), lo = P[0];
+  const u50 = P.find(p => p.uq >= 50), g50 = P.find(p => p.gr >= 50);
+  let s = `O pico de esforço do backtracking simples foi com ${pk.k} pistas (mediana de ${nf(pk.bt)} tentativas)`;
+  s += pk.k > lo.k ? `, mais que com ${lo.k} pistas (${nf(lo.bt)}): poucas pistas deixam o grafo livre demais, e muitas forçam quase tudo.` : '.';
+  s += u50 ? ` A solução única passa a ser maioria a partir de ${u50.k} pistas` : ' A solução única não chegou a ser maioria em nenhum ponto';
+  s += g50 ? ` e o guloso passa a resolver mais da metade a partir de ${g50.k}.` : ', e o guloso nunca resolveu mais da metade.';
+  $('labFind').textContent = s;
+}
+function chart(svg, tipEl, series, opt) {
+  const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H || !LAB) { svg.innerHTML = ''; return; }
+  const P = LAB.pts, ml = 62, mr = W < 520 ? 16 : 70, mt = 14, mb = 30, w = W - ml - mr, h = H - mt - mb;
+  const k0 = P[0].k, k1 = P[P.length - 1].k, X = k => ml + (k1 > k0 ? (k - k0) / (k1 - k0) : .5) * w;
+  let yMin = 0, yMax = 100, Y;
+  if (opt.log) { const vals = P.flatMap(p => series.map(s => Math.max(1, p[s.key]))); yMin = Math.floor(Math.log10(Math.min(...vals))); yMax = Math.max(yMin + 1, Math.ceil(Math.log10(Math.max(...vals)))); Y = v => mt + h - (Math.log10(Math.max(1, v)) - yMin) / (yMax - yMin) * h; }
+  else Y = v => mt + h - v / 100 * h;
+  let g = '';
+  const ticks = opt.log ? [...Array(yMax - yMin + 1)].map((_, i) => yMin + i) : [0, 25, 50, 75, 100];
+  ticks.forEach(t => { const yy = opt.log ? Y(10 ** t) : Y(t); g += `<line class="gl" x1="${ml}" x2="${ml + w}" y1="${yy}" y2="${yy}"/><text class="ax" x="${ml - 8}" y="${yy + 5}" text-anchor="end">${opt.log ? ['1', '10', '100', '1 mil', '10 mil', '100 mil', '1 mi', '10 mi'][t] : t + '%'}</text>`; });
+  const xt = W < 520 ? [k0, k1] : [k0, Math.round((k0 + k1) / 2), k1];
+  xt.forEach((k, i) => g += `<text class="ax" x="${X(k)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === xt.length - 1 ? 'end' : 'middle'}">${k} pistas</text>`);
+  series.forEach(s => {
+    g += `<path d="${P.map((p, i) => (i ? 'L' : 'M') + X(p.k).toFixed(1) + ' ' + Y(p[s.key]).toFixed(1)).join('')}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round"/>`;
+    if (P.length <= 40) P.forEach(p => g += `<circle cx="${X(p.k).toFixed(1)}" cy="${Y(p[s.key]).toFixed(1)}" r="4" fill="${s.c}" stroke="#06041a" stroke-width="2"/>`);
+  });
+  if (W >= 520) { const last = P[P.length - 1]; const ys = series.map(s => ({ s, y: Math.max(mt + 6, Math.min(mt + h - 8, Y(last[s.key]))) })).sort((a, b) => a.y - b.y); for (let i = 1; i < ys.length; i++) if (ys[i].y - ys[i - 1].y < 18) ys[i].y = ys[i - 1].y + 18; const over = ys[ys.length - 1].y - (mt + h - 8); if (over > 0) ys.forEach(o => o.y -= over); ys.forEach(o => g += `<text class="ax" x="${ml + w + 8}" y="${o.y + 5}" style="fill:var(--ink)">${o.s.short}</text>`); }
+  g += `<line id="${svg.id}X" x1="0" x2="0" y1="${mt}" y2="${mt + h}" stroke="#a9a1d8" stroke-dasharray="3 3" style="display:none"/><rect x="${ml}" y="${mt}" width="${w}" height="${h}" fill="transparent"/>`;
+  svg.innerHTML = g;
+  const cl = svg.querySelector('#' + svg.id + 'X');
+  svg.onpointermove = e => {
+    const r = svg.getBoundingClientRect(), px = e.clientX - r.left; if (px < ml - 6 || px > ml + w + 6) { tipEl.style.display = 'none'; cl.style.display = 'none'; return; }
+    const p = P.reduce((a, b) => Math.abs(X(b.k) - px) < Math.abs(X(a.k) - px) ? b : a);
+    cl.setAttribute('x1', X(p.k)); cl.setAttribute('x2', X(p.k)); cl.style.display = '';
+    tipEl.innerHTML = `<b>${p.k} pistas</b> (${p.n} tabuleiros)<br>` + series.map(s => `<span style="color:${s.c}">■</span> ${s.name}: ${opt.log ? nf(p[s.key]) : Math.round(p[s.key]) + '%'}`).join('<br>');
+    tipEl.style.display = 'block'; const tx = X(p.k) + 12; tipEl.style.left = (tx + tipEl.offsetWidth > W ? X(p.k) - tipEl.offsetWidth - 12 : tx) + 'px'; tipEl.style.top = mt + 'px';
+  };
+  svg.onpointerleave = () => { tipEl.style.display = 'none'; cl.style.display = 'none'; };
+}
+function drawCharts() {
+  chart($('chA'), $('tipA'), [{ key: 'bt', c: CA.bt, name: 'Backtracking simples', short: 'Simples' }, { key: 'ds', c: CA.ds, name: 'DSatur', short: 'DSatur' }], { log: true });
+  chart($('chB'), $('tipB'), [{ key: 'uq', c: CB.uq, name: 'Solução única', short: 'Única' }, { key: 'gr', c: CB.gr, name: 'Guloso resolveu', short: 'Guloso' }], { log: false });
+}
+const cro = new ResizeObserver(drawCharts); cro.observe($('chA')); cro.observe($('chB'));
+$('labGo').addEventListener('click', runLab);
+$('labCsv').addEventListener('click', async () => {
+  if (!LAB) { $('labMsg').textContent = 'Rode o experimento primeiro.'; return; }
+  try { await navigator.clipboard.writeText(LAB.csv); $('labMsg').textContent = `CSV copiado: ${LAB.csv.split('\n').length - 1} linhas. Cole no Excel, Power BI ou pandas.`; }
+  catch (e) { $('labMsg').textContent = 'Não consegui copiar direto; abra "CSV bruto" abaixo e copie de lá.'; }
+});
+
+
+/* ---- Abas ---- */
+const TABS = { jogar: 'app', grafo: 'sec-grafo', arvore: 'sec-arvore', lab: 'sec-lab', teoria: 'sec-teoria' };
+function showTab(t, push) {
+  if (!TABS[t]) t = 'jogar';
+  Object.entries(TABS).forEach(([k, id]) => $(id).hidden = k !== t);
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
+  if (push && location.hash.slice(1) !== t) location.hash = t;
+  const nav = document.querySelector('.tabs'); if (window.scrollY > nav.offsetTop) window.scrollTo(0, nav.offsetTop);
+}
+$('tabrow').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) { showTab(t.dataset.t, true); sfx.place(); } });
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1));
+/* explicações das seções ficam atrás de um "?" */
+document.querySelectorAll('main section h2').forEach((h, i) => {
+  const p = h.nextElementSibling; if (!p || !p.classList.contains('lead')) return;
+  const row = document.createElement('div'); row.className = 'hrow'; h.before(row); row.append(h);
+  const q = document.createElement('button'); q.type = 'button'; q.className = 'b q'; q.textContent = '?'; q.setAttribute('aria-label', 'Mostrar explicação'); q.setAttribute('aria-expanded', 'false');
+  p.id = 'lead' + i; q.setAttribute('aria-controls', p.id); p.hidden = true; row.append(q);
+  q.addEventListener('click', () => { p.hidden = !p.hidden; q.setAttribute('aria-expanded', !p.hidden); q.setAttribute('aria-pressed', !p.hidden); });
+});
+
+/* ---- Início ---- */
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ k: VK, p: [...puz], c: [...cur], s: [...src], v: view }));
+function start(data) {
+  data = data || {};
+  if (data.k && VARS[data.k] && data.p) { setVariant(data.k, false); setPuzzle(data.p); cur = Int8Array.from(data.c); src = Uint8Array.from(data.s); setView(data.v || 'num'); fillStat(); }
+  else {
+    setVariant('classico'); doSolve(); $('genMsg').textContent = 'Exemplo da Figura 1 do enunciado (30 pistas), já resolvido com DSatur.';
+    $('banner').classList.remove('go'); cells.forEach(el => el.classList.remove('win'));
+  }
+  makeTree();
+  $('labN').value = '10'; $('labS').value = '4'; runLab().then(() => { $('labN').value = '25'; $('labS').value = '2'; });
+}
+if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
+}
+</script>
+</body>
+</html>
