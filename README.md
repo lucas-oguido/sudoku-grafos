@@ -20,14 +20,14 @@ Autores: Lucas Gabriel Oguido e Luisa Bernardino Lulu.
 ## Funcionalidades
 
 - Escolha de 17 a 81 pistas e geração de tabuleiros válidos com pistas aleatórias (com opção de solução única).
-- Resolução por coloração com três algoritmos: **DSatur com retrocesso**, backtracking simples e guloso Welsh-Powell.
+- Resolução por coloração com três algoritmos: **DSatur com retrocesso** (com reinícios aleatórios contra a "cauda pesada" nos tabuleiros grandes), backtracking simples e guloso Welsh-Powell.
 - Pistas e valores encontrados com visual diferente (modo números ou modo cores); tempo de execução, tentativas e retrocessos.
 - Animação do processo de coloração e desenho do grafo (vértices e arestas de cada célula).
 - Árvore de busca do backtracking, verificação de unicidade e validação de todas as arestas.
-- Modo de jogo manual, com anotações, desfazer e recorde.
+- Modo de jogo manual com anotações, desfazer, contador de erros, recorde e **dicas que seguem a regra do DSatur** (revela o vértice mais saturado e explica por quê).
 - Variantes que só mudam as arestas: Sudoku X, Hyper Sudoku, Mini 4×4 e Gigante 16×16.
 - Classificador de dificuldade e laboratório estatístico que compara os algoritmos em centenas de tabuleiros.
-- E uma fase secreta. 🐱
+- E uma fase secreta com 9 gatinhos em pixel art. 🐱
 
 ## Arquivos
 

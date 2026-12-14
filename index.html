@@ -68,13 +68,20 @@ p{margin:0}
 .modeplay .keys{display:grid}
 .keys .b{padding:0;font-size:13px}
 .keys .wide{grid-column:span 3}
+.keys .kn{position:relative}
+.keys .rc{position:absolute;right:3px;top:1px;font:600 11px var(--txt);color:var(--mute);line-height:1}
+.keys .kn.full{opacity:.35}
+.cell.same{box-shadow:inset 0 0 0 999px rgba(255,225,77,.16)}
+.cell.hint{color:#ff9ee0;text-shadow:0 0 6px rgba(255,79,216,.7)}
+.nt i{min-height:0;min-width:0}
+.nt .cat{width:100%;height:100%;max-height:100%}
 .keys.noting [data-d]:not([data-d="0"]){border-style:dashed;color:var(--ye);border-color:var(--ye)}
-.nt{display:grid;grid-template-columns:repeat(var(--nb),minmax(0,1fr));grid-template-rows:repeat(var(--nb),minmax(0,1fr));width:100%;height:100%;padding:2px}
+.nt{position:absolute;inset:0;display:grid;grid-template-columns:repeat(var(--nb),minmax(0,1fr));grid-template-rows:repeat(var(--nb),minmax(0,1fr));padding:2px}
 .nt i{font:600 var(--nfs)/1 var(--txt);font-style:normal;color:var(--mute);display:grid;place-items:center;overflow:hidden}
 .panel{display:grid;gap:14px}
 .grp{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:16px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.row+.row{margin-top:10px}
+.row+.row,.rules+.row{margin-top:10px} /* .rules: a caixa do "?" fica entre duas linhas, mesmo escondida */
 .b{min-height:44px;padding:0 14px;border-radius:6px;border:2px solid var(--cy);background:transparent;color:var(--cy);font-family:var(--pix);font-size:11px;line-height:1.4;cursor:pointer;box-shadow:3px 3px 0 #000}
 .b:hover{background:rgba(25,227,255,.12)}
 .b:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000}
@@ -172,7 +179,6 @@ footer{color:var(--mute);font-size:14px}
 @keyframes wig{0%,88%,100%{transform:none}92%{transform:rotate(-6deg)}96%{transform:rotate(6deg)}}
 .keys .cat{width:32px;height:32px;margin:auto}
 .keys .kn{position:relative}
-.keys .kn small{position:absolute;right:3px;bottom:1px;font:600 11px var(--txt);color:var(--mute)}
 .gatos .cell.clue{background:#221a52}
 .gatos .cell.k.clue .cat{filter:drop-shadow(0 0 4px rgba(255,255,255,.55))}
 .gatos.cor .cell.k::before{display:none}
@@ -218,6 +224,8 @@ footer{color:var(--mute);font-size:14px}
 <div class="hud" id="playHud" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:420px">
 <div class="stat"><b id="pTime">00:00</b><span>Seu tempo</span></div>
 <div class="stat"><b id="pBest">—</b><span>Recorde nesta variante</span></div>
+<div class="stat"><b id="pHint">0</b><span>Dicas usadas</span></div>
+<div class="stat"><b id="pErr">0</b><span>Erros (conflitos)</span></div>
 </div>
 <details class="lgd"><summary>Legenda</summary><div class="legend" id="legend">
 <span><i class="cell lg clue k" id="lgA">5</i>Pista (vértice pré-colorido)</span>
@@ -342,6 +350,16 @@ footer{color:var(--mute);font-size:14px}
 <footer class="band"><div class="wrap">Projeto de Matemática Discreta: Sudoku e coloração de grafos. GAME OVER? Aperte GERAR.</div></footer>
 
 <script>
+/* ============================================================================
+   SUDOKU × GRAFOS — mapa do código (um único arquivo, sem dependências)
+   1. NÚCLEO (puro, sem DOM; testável no Node):
+      buildGraph → G = (V, E) de cada variante · State → coloração incremental
+      solve → DSatur (com reinícios), backtracking simples, guloso Welsh-Powell
+      countSol (unicidade) · fullGrid/makePuzzle (gerador) · validate · classify · buildTree
+   2. INTERFACE: som · estado · tabuleiro/render · efeitos · dificuldade · resolver/animar
+      · jogo (anotações, dica, erros, recorde) · fase secreta (gatos em pixel art)
+      · variantes · grafo (SVG) · árvore (canvas) · laboratório (gráficos + CSV) · abas · início
+   ========================================================================== */
 {
 /* ================= NÚCLEO: GRAFOS, ALGORITMOS, GERADOR, CLASSIFICADOR ================= */
 const PC = new Uint8Array(1 << 17); for (let i = 1; i < PC.length; i++) PC[i] = PC[i >> 1] + (i & 1);
@@ -393,12 +411,13 @@ function State(G, grid) {
   return S;
 }
 /* DSatur: vértice sem cor com maior saturação; desempate: mais vizinhos sem cor */
-function pickD(G, S) {
+function pickD(G, S, rnd = false) {
   let best = -1, bs = -1, bd = -1;
   for (let v = 0; v < G.N; v++) {
     if (S.col[v]) continue; const s = PC[S.forb[v]];
     if (s === G.n) return v;
-    if (s > bs || (s === bs && S.unc[v] > bd)) { best = v; bs = s; bd = S.unc[v]; }
+    const d = rnd ? S.unc[v] + Math.random() : S.unc[v]; /* nos reinícios, empates são sorteados */
+    if (s > bs || (s === bs && d > bd)) { best = v; bs = s; bd = d; }
   }
   return best;
 }
@@ -406,8 +425,8 @@ const LOGCAP = 300000;
 /* log: cada passo vira um inteiro v*32 + cor (cor 0 = retrocesso) */
 function solve(G, grid, algo, o = {}) {
   const S = State(G, grid), n = G.n, max = o.max || 3e6, log = o.log ? [] : null, fail = [];
-  let ok = false, tries = 0, backs = 0, aborted = false, trunc = false;
-  const out = () => ({ ok, grid: S.col, tries, backs, aborted, fail, log, trunc, invalid: !S.ok });
+  let ok = false, tries = 0, backs = 0, aborted = false, trunc = false, restarts = 0;
+  const out = () => ({ ok, grid: S.col, tries, backs, aborted, fail, log, trunc, restarts, invalid: !S.ok });
   if (!S.ok) return out();
   const put = (v, c) => { tries++; S.set(v, c); if (log) { if (log.length < LOGCAP) log.push(v * 32 + c); else trunc = true; } };
   const back = v => { S.unset(v); backs++; if (log) { if (log.length < LOGCAP) log.push(v * 32); else trunc = true; } };
@@ -416,10 +435,9 @@ function solve(G, grid, algo, o = {}) {
     empty.sort((a, b) => S.unc[b] - S.unc[a] || a - b);
     for (const v of empty) { const m = S.forb[v]; let c = 1; while (c <= n && (m >> c & 1)) c++; if (c > n) { fail.push(v); continue; } put(v, c); }
     ok = fail.length === 0;
-  } else {
-    const next = algo === 'bt' ? (i => i < empty.length ? empty[i] : -1) : (() => pickD(G, S));
+  } else if (algo === 'bt') {
     const rec = i => {
-      const v = next(i); if (v < 0) return true;
+      const v = i < empty.length ? empty[i] : -1; if (v < 0) return true;
       for (let c = 1; c <= n; c++) {
         if (S.forb[v] >> c & 1) continue;
         if (tries >= max) { aborted = true; return false; }
@@ -428,6 +446,29 @@ function solve(G, grid, algo, o = {}) {
       return false;
     };
     ok = rec(0);
+  } else {
+    /* DSatur com retrocesso. Contra a "cauda pesada" (uma escolha ruim no início prende a busca por
+       milhões de passos), se uma busca passa do limite ela recomeça com desempates e ordem de cores
+       sorteados, dobrando o limite. No 9x9 o 1º limite (100 mil) fica acima de tudo o que medimos,
+       então o comportamento ali é o DSatur determinístico de sempre. */
+    let cutoff = o.cutoff || (n >= 16 ? 2e4 : 1e5), rnd = false, stop = 0;
+    const cols = [...Array(n)].map((_, i) => i + 1);
+    const rec = () => {
+      const v = pickD(G, S, rnd); if (v < 0) return true;
+      for (const c of rnd ? shuffle(cols.slice()) : cols) {
+        if (S.forb[v] >> c & 1) continue;
+        if (tries >= stop) { aborted = true; return false; }
+        put(v, c); if (rec()) return true; back(v); if (aborted) return false;
+      }
+      return false;
+    };
+    for (;;) {
+      stop = Math.min(max, tries + cutoff); aborted = false;
+      ok = rec();
+      if (ok || !aborted || tries >= max) break;
+      for (let v = 0; v < G.N; v++) if (S.col[v] && !grid[v]) { S.unset(v); if (log && log.length < LOGCAP) log.push(v * 32 + 31); } /* 31 = apaga no reinício */
+      restarts++; cutoff *= 2; rnd = true;
+    }
   }
   return out();
 }
@@ -503,7 +544,7 @@ function classify(G, grid) {
       if (dead) break;
     }
   }
-  const cs = countSol(G, grid, 2, 2e6);
+  const cs = countSol(G, grid, 2, n >= 16 ? 2e5 : 2e6);
   const sol = cs.aborted ? 'desconhecida (limite atingido)' : cs.n === 0 ? 'nenhuma' : cs.n === 1 ? 'única' : 'mais de uma';
   if (dead || (cs.n === 0 && !cs.aborted)) return { level: -1, label: 'Sem solução', why: 'A propagação chegou a um vértice sem nenhuma cor possível.', sol: 'nenhuma', naked, hidden };
   let left = 0; for (let v = 0; v < G.N; v++) if (!S.col[v]) left++;
@@ -531,7 +572,7 @@ function buildTree(log, cap = 25000) {
   const P = new Int32Array(cap + 1).fill(-1), D = new Uint16Array(cap + 1), kid = new Uint8Array(cap + 1), C = new Uint8Array(cap + 1);
   const stack = [0]; let cnt = 1, trunc = false, maxD = 0;
   for (const e of log) {
-    if (e & 31) {
+    if ((e & 31) && (e & 31) !== 31) {
       if (cnt > cap) { trunc = true; break; }
       const p = stack[stack.length - 1]; P[cnt] = p; D[cnt] = D[p] + 1; C[cnt] = e & 31; kid[p] = 1; if (D[cnt] > maxD) maxD = D[cnt]; stack.push(cnt); cnt++;
     } else stack.pop();
@@ -568,11 +609,23 @@ function tone(f, d = .08, type = 'square', vol = .05, when = 0) {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d + .02);
   } catch (e) {}
 }
+/* glissando: o 'miau' é uma subida e descida rápida de frequência */
+function glide(fs, d, type = 'triangle', vol = .05) {
+  if (!SND.on) return;
+  try {
+    const c = SND.ctx || (SND.ctx = new (window.AudioContext || window.webkitAudioContext)()), t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(fs[0], t); fs.slice(1).forEach((f, i) => o.frequency.linearRampToValueAtTime(f, t + d * (i + 1) / (fs.length - 1)));
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .03); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d + .02);
+  } catch (e) {}
+}
 const sfx = {
   place: () => tone(660, .06), erase: () => tone(300, .05), bad: () => tone(130, .2, 'sawtooth', .06),
   gen: () => [262, 392, 523].forEach((f, i) => tone(f, .07, 'square', .045, i * .06)),
   win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .12, 'square', .05, i * .09)),
   fail: () => [392, 330, 262, 196].forEach((f, i) => tone(f, .16, 'triangle', .08, i * .12)),
+  mew: () => glide([900, 1300], .09, 'triangle', .045),
+  meow: () => { glide([520, 860, 760, 430], .55, 'triangle', .07); glide([1040, 1720, 1520, 860], .55, 'sine', .02); },
   tick: (depth, back) => { const t = performance.now(); if (t - SND.last < 70) return; SND.last = t; back ? tone(110, .05, 'triangle', .05) : tone(160 + depth * 9, .04, 'square', .022); }
 };
 const setSnd = on => { SND.on = on; store.set('sdk_snd', on ? '1' : '0'); $('snd').textContent = on ? 'SOM: ON' : 'SOM: OFF'; $('snd').setAttribute('aria-pressed', on); };
@@ -580,7 +633,7 @@ $('snd').addEventListener('click', () => { setSnd(!SND.on); sfx.place(); });
 setSnd(SND.on);
 
 /* ---- Estado ---- */
-let VK = 'classico', G = buildGraph(VK), puz, cur, src, failed = new Set(), sel = -1, now = -1, view = 'num', mode = 'view', anim = null, hist = [], notes = new Uint32Array(81), noteMode = false, playT0 = 0, playTimer = 0, lastTree = null;
+let VK = 'classico', G = buildGraph(VK), puz, cur, src, failed = new Set(), sel = -1, now = -1, view = 'num', mode = 'view', anim = null, hist = [], notes = new Uint32Array(81), noteMode = false, playT0 = 0, playTimer = 0, lastTree = null, hints = 0, errs = 0, done = false;
 const B = $('board'); let cells = [], base = [];
 
 function buildBoard() {
@@ -595,17 +648,18 @@ function buildBoard() {
     el.addEventListener('click', () => select(v)); B.appendChild(el); cells.push(el);
   }
   const K = $('keys');
-  K.innerHTML = [...Array(n)].map((_, i) => VK === 'gatos' ? `<button class="b kn" type="button" data-d="${i + 1}" aria-label="Gato ${i + 1}">${catUse(i + 1)}<small>${i + 1}</small></button>` : `<button class="b" type="button" data-d="${i + 1}">${sym(i + 1)}</button>`).join('') + '<button class="b" type="button" data-d="0">⌫</button><button class="b wide" type="button" id="noteB" aria-pressed="false">✎ ANOTAR</button><button class="b wide" type="button" id="undo">DESFAZER</button><button class="b wide p" type="button" id="check">CONFERIR</button>';
-  $('undo').addEventListener('click', undo); $('noteB').addEventListener('click', () => setNote(!noteMode)); setNote(noteMode); $('check').addEventListener('click', () => check(true));
+  K.innerHTML = [...Array(n)].map((_, i) => VK === 'gatos' ? `<button class="b kn" type="button" data-d="${i + 1}" aria-label="Gato ${CATS[i].nome}">${catUse(i + 1)}<small class="rc"></small></button>` : `<button class="b kn" type="button" data-d="${i + 1}">${sym(i + 1)}<small class="rc"></small></button>`).join('') + '<button class="b" type="button" data-d="0" aria-label="Apagar">⌫</button><button class="b wide" type="button" id="noteB" aria-pressed="false">✎ ANOTAR</button><button class="b wide" type="button" id="hintB">DICA</button><button class="b wide" type="button" id="undo">DESFAZER</button><button class="b wide p" type="button" id="check">CONFERIR</button>';
+  $('undo').addEventListener('click', undo); $('hintB').addEventListener('click', hint); $('noteB').addEventListener('click', () => setNote(!noteMode)); setNote(noteMode); $('check').addEventListener('click', () => check(true));
 }
-$('keys').addEventListener('click', e => { const d = e.target.dataset.d; if (d != null && sel >= 0) entry(sel, +d); });
+$('keys').addEventListener('click', e => { const d = e.target.closest('[data-d]')?.dataset.d; if (d != null && sel >= 0) entry(sel, +d); });
 
 const conflict = v => { const x = cur[v]; for (const u of G.NB[v]) if (cur[u] === x) return true; return false; };
 function render() {
-  const nbs = sel >= 0 ? new Set(G.NB[sel]) : null;
+  const nbs = sel >= 0 ? new Set(G.NB[sel]) : null, same = sel >= 0 ? cur[sel] : 0;
   for (let v = 0; v < G.N; v++) {
     const x = cur[v]; let cl = base[v];
-    if (x) cl += ' k' + (src[v] === 1 ? ' clue' : src[v] === 3 ? ' man' : ' alg');
+    if (x) cl += ' k' + (src[v] === 1 ? ' clue' : src[v] === 3 ? ' man' : src[v] === 4 ? ' man hint' : ' alg');
+    if (same && x === same && v !== sel) cl += ' same';
     if (failed.has(v)) cl += ' fail';
     if (nbs && nbs.has(v)) cl += ' nb';
     if (v === sel) cl += ' sel';
@@ -617,10 +671,12 @@ function render() {
     if (el.dataset.k !== st) { el.dataset.k = st; el.style.cssText = st; }
     const nm = !x && mode === 'play' ? notes[v] : 0;
     const t = x ? (VK === 'gatos' ? 'c' + x : sym(x)) : failed.has(v) ? '×' : nm ? 'n' + nm : '';
-    if (el.dataset.c !== t) { el.dataset.c = t; if (nm) { let h = '<span class="nt">'; for (let c = 1; c <= G.n; c++) h += `<i>${nm >> c & 1 ? sym(c) : ''}</i>`; el.innerHTML = h + '</span>'; } else if (x && VK === 'gatos') el.innerHTML = catUse(x); else el.textContent = t; }
+    if (el.dataset.c !== t) { el.dataset.c = t; if (nm) { let h = '<span class="nt">'; for (let c = 1; c <= G.n; c++) h += `<i>${nm >> c & 1 ? (VK === 'gatos' ? catUse(c) : sym(c)) : ''}</i>`; el.innerHTML = h + '</span>'; } else if (x && VK === 'gatos') el.innerHTML = catUse(x); else el.textContent = t; }
   }
   B.classList.toggle('cor', view === 'cor'); $('legend').classList.toggle('cor', view === 'cor');
-  gUpdate();
+  if (mode === 'play') { const left = new Array(G.n + 1).fill(G.n); for (let v = 0; v < G.N; v++) if (cur[v]) left[cur[v]]--;
+    $('keys').querySelectorAll('.kn').forEach(k => { const d = +k.dataset.d, r = k.querySelector('.rc'); r.textContent = left[d] > 0 ? left[d] : ''; k.classList.toggle('full', left[d] <= 0); }); }
+  if (!$('sec-grafo').hidden) gUpdate(); /* o grafo só é atualizado quando a aba dele está aberta */
 }
 ['lgA', 'lgB', 'lgC', 'lgD'].forEach(id => $(id).style.cssText = kStyle(5));
 function select(v) { sel = v; render(); }
@@ -655,7 +711,7 @@ function report(r, ms, a) {
   $('sTime').textContent = fms(ms); $('sTry').textContent = nf(r.tries); $('sBack').textContent = nf(r.backs); fillStat();
   const m = $('solMsg'); m.className = 'msg';
   if (r.invalid) { m.className = 'msg err'; m.textContent = 'As pistas já têm conflito: dois vértices vizinhos com a mesma cor.'; lose(); return; }
-  if (r.ok) { const val = validate(G, cur); m.className = 'msg ok'; m.textContent = `${ALG[a]}: coloração própria completa. Validação: ${G.EDGES.length.toLocaleString('pt-BR')} arestas conferidas, ${val.bad} conflitos, ${val.empty} vértices sem cor.`; win('STAGE CLEAR!'); return; }
+  if (r.ok) { const val = validate(G, cur); m.className = 'msg ok'; m.textContent = `${ALG[a]}: coloração própria completa${r.restarts ? ` (com ${r.restarts} reinício${r.restarts > 1 ? 's' : ''} aleatório${r.restarts > 1 ? 's' : ''})` : ''}. Validação: ${G.EDGES.length.toLocaleString('pt-BR')} arestas conferidas, ${val.bad} conflitos, ${val.empty} vértices sem cor.`; win('STAGE CLEAR!'); return; }
   m.className = 'msg err';
   if (r.aborted) m.textContent = 'Parou no limite de 3 milhões de tentativas sem concluir.';
   else if (a === 'gr') m.textContent = `O guloso travou em ${r.fail.length} vértice${r.fail.length > 1 ? 's' : ''} (marcados com ×): não sobrou cor livre, e sem retrocesso a escolha ruim não pode ser desfeita. Tente o DSatur.`;
@@ -676,7 +732,7 @@ function doAnim() {
 function frame() {
   const A = anim; if (!A) return; const L = A.r.log;
   A.acc += spf(); let k = Math.floor(A.acc); A.acc -= k; let backed = false;
-  while (k-- > 0 && A.i < L.length) { const e = L[A.i++], v = e >> 5, c = e & 31; cur[v] = c; src[v] = c ? 2 : 0; now = v; if (c) { A.tries++; A.depth++; } else { A.backs++; A.depth--; backed = true; } }
+  while (k-- > 0 && A.i < L.length) { const e = L[A.i++], v = e >> 5, c = e & 31; if (c === 31) { cur[v] = 0; src[v] = 0; A.depth--; continue; } cur[v] = c; src[v] = c ? 2 : 0; now = v; if (c) { A.tries++; A.depth++; } else { A.backs++; A.depth--; backed = true; } }
   sfx.tick(A.depth, backed);
   $('sTry').textContent = nf(A.tries); $('sBack').textContent = nf(A.backs); render(); fillStat();
   if (A.i >= L.length) stopAnim(); else A.raf = requestAnimationFrame(frame);
@@ -696,15 +752,15 @@ function setMode(m) {
   $('app').classList.toggle('modeplay', m === 'play');
   $('play').setAttribute('aria-pressed', m === 'play'); $('play').textContent = m === 'play' ? 'SAIR DO JOGO' : 'JOGAR';
   if (m === 'play') {
-    stopAnim(); fromPuz(); resetStats(); playT0 = Date.now(); $('pTime').textContent = '00:00';
+    stopAnim(); fromPuz(); resetStats(); playT0 = Date.now(); hints = 0; errs = 0; done = false; playStats(); $('pTime').textContent = '00:00';
     playTimer = setInterval(() => $('pTime').textContent = mmss(Date.now() - playT0), 500);
-    $('solMsg').textContent = 'Modo jogo: toque numa célula vazia e escolha um número. Com ✎ ANOTAR ligado (ou tecla N), os números viram anotações pequenas. Conflitos ficam em vermelho.';
+    $('solMsg').textContent = 'Modo jogo: toque numa célula vazia e escolha um número. ✎ ANOTAR (tecla N) faz anotações pequenas; DICA (tecla H) mostra a jogada que o DSatur faria. Conflitos ficam em vermelho.';
     if (sel < 0 || puz[sel]) sel = puz.findIndex(x => !x);
   }
   render();
 }
 function entry(v, d) {
-  if (anim || d > G.n) return;
+  if (anim || d > G.n || done) return;
   if (mode !== 'play' || src[v] === 1) return;
   const snap = { v, x: cur[v], s: src[v], n: notes.slice() };
   if (noteMode && d) { if (cur[v]) return; hist.push(snap); notes[v] ^= 1 << d; tone(notes[v] >> d & 1 ? 990 : 500, .04, 'square', .03); render(); return; }
@@ -712,19 +768,38 @@ function entry(v, d) {
   hist.push(snap); cur[v] = d; src[v] = d ? 3 : 0;
   if (d) { notes[v] = 0; for (const u of G.NB[v]) notes[u] &= ~(1 << d); }
   render(); fillStat();
-  if (d && conflict(v)) sfx.bad(); else d ? sfx.place() : sfx.erase();
+  if (d && conflict(v)) { errs++; playStats(); sfx.bad(); } else d ? (VK === 'gatos' ? sfx.mew() : sfx.place()) : sfx.erase();
   if (!cur.includes(0)) check(false);
 }
-function undo() { const h = hist.pop(); if (!h) return; cur[h.v] = h.x; src[h.v] = h.s; notes = h.n; sel = h.v; sfx.erase(); render(); fillStat(); }
+function playStats() { $('pHint').textContent = hints; $('pErr').textContent = errs; }
+/* DICA: a mesma regra do DSatur. Escolhe o vértice vazio de maior saturação e revela uma cor que
+   leva a uma solução compatível com as jogadas atuais (se não houver, avisa que alguma jogada está errada). */
+function hint() {
+  if (mode !== 'play' || done || anim) return;
+  const S = State(G, cur.map((x, v) => x && !conflict(v) ? x : 0));
+  const r = solve(G, Int8Array.from(S.col), 'ds', { max: 4e5 });
+  const m = $('solMsg');
+  if (!r.ok) { m.className = 'msg err'; m.textContent = 'Nenhuma solução combina com as suas jogadas atuais: alguma está errada. Use DESFAZER e tente de novo.'; lose(); return; }
+  let v = -1, bs = -1;
+  for (let u = 0; u < G.N; u++) if (!cur[u]) { const s = PC[S.forb[u]]; if (s > bs) { bs = s; v = u; } }
+  if (v < 0) return;
+  const c = r.grid[v]; hist.push({ v, x: cur[v], s: src[v], n: notes.slice() });
+  cur[v] = c; src[v] = 4; notes[v] = 0; for (const u of G.NB[v]) notes[u] &= ~(1 << c);
+  hints++; playStats(); sel = v; render(); fillStat(); tone(880, .06, 'triangle', .05); tone(1320, .08, 'triangle', .04, .07);
+  const free = G.n - bs;
+  m.className = 'msg'; m.innerHTML = `Dica do DSatur: o vértice da linha ${(v / G.n | 0) + 1}, coluna ${v % G.n + 1} é o mais saturado (${bs} das ${G.n} cores já estão nos vizinhos)` + (free === 1 ? ', então só sobrava uma cor possível.' : `; das ${free} cores livres, esta é a que leva à solução.`) + ' Dicas não valem para o recorde.';
+  if (!cur.includes(0)) check(false);
+}
+function undo() { if (done) return; const h = hist.pop(); if (!h) return; cur[h.v] = h.x; src[h.v] = h.s; notes = h.n; sel = h.v; sfx.erase(); render(); fillStat(); }
 function setNote(on) { noteMode = on; const b = $('noteB'); if (b) { b.setAttribute('aria-pressed', on); } $('keys').classList.toggle('noting', on); }
 function check(manual) {
   const { bad, empty } = validate(G, cur), m = $('solMsg');
   if (empty) { m.className = 'msg'; m.textContent = `Faltam ${empty} células.` + (bad ? ` Há ${bad} aresta${bad > 1 ? 's' : ''} com conflito.` : ' Sem conflitos até agora.'); if (manual) bad ? sfx.bad() : sfx.place(); return; }
   if (bad) { m.className = 'msg err'; m.textContent = `Tabuleiro cheio, mas há ${bad} aresta${bad > 1 ? 's' : ''} ligando vértices da mesma cor.`; lose(); return; }
-  const t = Date.now() - playT0; clearInterval(playTimer); $('pTime').textContent = mmss(t);
-  const b = +store.get(bestKey()), rec = !b || t < b; if (rec) store.set(bestKey(), t); showBest();
-  m.className = 'msg ok'; m.textContent = `Coloração própria completa em ${mmss(t)}! Nenhuma aresta liga duas cores iguais.` + (rec ? ' Novo recorde!' : '');
-  win(rec ? 'NEW RECORD!' : 'YOU WIN!');
+  const t = Date.now() - playT0; clearInterval(playTimer); $('pTime').textContent = mmss(t); done = true;
+  const b = +store.get(bestKey()), rec = !hints && (!b || t < b); if (rec) store.set(bestKey(), t); showBest();
+  m.className = 'msg ok'; m.textContent = `Coloração própria completa em ${mmss(t)}, com ${hints} dica${hints === 1 ? '' : 's'} e ${errs} erro${errs === 1 ? '' : 's'}! Nenhuma aresta liga duas cores iguais.` + (rec ? ' Novo recorde!' : hints ? ' (Com dicas, o tempo não entra no recorde.)' : '');
+  if (VK === 'gatos') { sfx.meow(); win(rec ? 'NOVO RECORDE, MIAU!' : 'MIAU! VOCÊ VENCEU'); } else win(rec ? 'NEW RECORD!' : 'YOU WIN!');
 }
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return; if ($('app').hidden && $('sec-grafo').hidden) return;
@@ -733,27 +808,51 @@ document.addEventListener('keydown', e => {
   if (sel < 0 || mode === 'view') return;
   const k = e.key.toLowerCase(); let d = -1;
   if (k === 'n' && mode === 'play') { e.preventDefault(); setNote(!noteMode); return; }
+  if (k === 'h' && mode === 'play') { e.preventDefault(); hint(); return; }
+  if (k === 'z' && (e.ctrlKey || e.metaKey) && mode === 'play') { e.preventDefault(); undo(); return; }
   if (/^[1-9]$/.test(k)) d = +k; else if (/^[a-g]$/.test(k) && n === 16) d = k.charCodeAt(0) - 87; else if (['backspace', 'delete', '0', '.'].includes(k)) d = 0;
   if (d >= 0) { e.preventDefault(); entry(sel, d); }
 });
 
 /* ---- Fase secreta: gatinhos ---- */
-const EYE = (c, p = '#0b0820') => `<circle cx="14" cy="21" r="2.7" fill="${c}"/><circle cx="26" cy="21" r="2.7" fill="${c}"/><circle cx="14" cy="21" r="1.4" fill="${p}"/><circle cx="26" cy="21" r="1.4" fill="${p}"/><circle cx="14.8" cy="20.1" r=".7" fill="#fff"/><circle cx="26.8" cy="20.1" r=".7" fill="#fff"/>`;
-const SLIT = c => `<ellipse cx="14" cy="21" rx="3" ry="3.2" fill="${c}"/><ellipse cx="26" cy="21" rx="3" ry="3.2" fill="${c}"/><ellipse cx="14" cy="21" rx=".9" ry="2.6" fill="#000"/><ellipse cx="26" cy="21" rx=".9" ry="2.6" fill="#000"/>`;
+/* Gatos em pixel art 16×16: um molde de cabeça espelhado (metade esquerda abaixo) + paleta e detalhes de cada gato.
+   o contorno · f pelo · h luz · s sombra · p orelha · n nariz · m boca · E olho · W brilho · b bochecha · k/j manchas · l bigode · t língua */
+const CAT_HALF = ['........', '.oo.....', '.opo....', '.oppo...', '.oppfooo', 'offfhhff', 'offfffff', 'offfffff',
+                  'offfffff', 'offfffff', 'obfffffn', 'offffmfm', 'osffffff', '.ossffff', '..oooooo', '........'];
 const CATS = [
-  { f: '#ff9a3c', x: '<path d="M16.5 12.5l1 4M20 11.5v5M23.5 12.5l-1 4" stroke="#b8561a" stroke-width="1.8" stroke-linecap="round"/>', eye: EYE('#0b0820') },
-  { f: '#2b2b3a', s: '#a9a1d8', ear: '#5b4a7a', w: '#a9a1d8', m: '#a9a1d8', eye: SLIT('#ffe14d') },
-  { f: '#f4f1ff', ear: '#ff9ec7', eye: EYE('#3d8bff') },
-  { f: '#9aa3b5', x: '<path d="M11 26 1 24M11 28 1 30M29 26 39 24M29 28 39 30" stroke="#0b0820" stroke-width=".9"/>', eye: SLIT('#45e06a') },
-  { f: '#f1dfc2', ear: '#7a4a2a', x: '<ellipse cx="20" cy="26" rx="7" ry="5.4" fill="#7a4a2a" opacity=".85"/>', eye: EYE('#3d8bff'), m: '#f1dfc2', nose: '#2a1a10' },
-  { f: '#f4f1ff', x: '<path d="M7 20q3-8 10-5-1 6-8 8Z" fill="#ff9a3c"/><path d="M25 13q7-1 9 6-5 3-9-1Z" fill="#2b2b3a"/>', eye: EYE('#0b0820') },
-  { f: '#5b8cff', eye: '<path d="M11.3 20.5q2.7 2.8 5.4 0M23.3 20.5q2.7 2.8 5.4 0" stroke="#0b0820" fill="none" stroke-width="1.5" stroke-linecap="round"/>', after: '<text x="31" y="11" font-size="7" font-weight="700" fill="#e8e4ff">z</text>' },
-  { f: '#ff7fc4', x: '<path d="M20 13.8c-1.1-1.7-3.6-.8-2.7 1.2L20 17.6l2.7-2.6c.9-2-1.6-2.9-2.7-1.2Z" fill="#ff2f6d"/>', eye: EYE('#0b0820'), after: '<ellipse cx="10.5" cy="26" rx="2.4" ry="1.4" fill="#ff2f6d" opacity=".55"/><ellipse cx="29.5" cy="26" rx="2.4" ry="1.4" fill="#ff2f6d" opacity=".55"/>' },
-  { f: '#6be07a', eye: EYE('#0b0820'), after: '<path d="M18.5 29.4h3v1.8a1.5 1.5 0 0 1-3 0Z" fill="#ff5c8a"/>' }
+  { nome: 'laranja listrado', eyes: 'round', pal: { o: '#3a1d0e', f: '#f39237', h: '#ffc078', s: '#c76a1c', p: '#ff9eb5', n: '#ff5c7a', m: '#3a1d0e', E: '#2a1a0a', W: '#fff', k: '#a8470f' },
+    mirror: [[5, 7, 'k'], [6, 7, 'k'], [6, 5, 'k'], [9, 1, 'k'], [12, 2, 'k']] },
+  { nome: 'preto de olhos amarelos', eyes: 'slit', pal: { o: '#b9b2e8', f: '#2b2838', h: '#4a4560', s: '#1a1824', p: '#6b5a8e', n: '#ff6b8a', m: '#b9b2e8', E: '#ffd23f', k: '#000' } },
+  { nome: 'branco de olhos azuis', eyes: 'round', pal: { o: '#3b3555', f: '#f6f3ff', h: '#fff', s: '#cdc6e6', p: '#ff9eb5', n: '#ff7a9a', m: '#3b3555', E: '#3d8bff', W: '#fff' } },
+  { nome: 'cinza bigodudo', eyes: 'round', pal: { o: '#23262f', f: '#9aa3b5', h: '#c4cbd8', s: '#6e7689', p: '#e8a0b4', n: '#d9708a', m: '#23262f', E: '#45e06a', W: '#fff', l: '#f4f4f8' },
+    mirror: [[10, 0, 'l'], [11, 0, 'l'], [10, 1, 'l'], [5, 3, 's'], [6, 3, 's']] },
+  { nome: 'siamês', eyes: 'round', pal: { o: '#3a2616', f: '#f1e0c5', h: '#fff3e0', s: '#cdb48f', p: '#5a3a22', n: '#2a1a10', m: '#1a0f08', E: '#3d8bff', W: '#fff', k: '#6b4226' },
+    mirror: [[9, 5, 'k'], [9, 6, 'k'], [9, 7, 'k'], [10, 5, 'k'], [10, 6, 'k'], [11, 6, 'k'], [12, 6, 'k'], [12, 7, 'k']] },
+  { nome: 'tricolor', eyes: 'round', pal: { o: '#2b2420', f: '#fbf8f2', h: '#fff', s: '#d9d2c4', p: '#ff9eb5', n: '#ff7a9a', m: '#2b2420', E: '#2a1a0a', W: '#fff', k: '#f39237', j: '#2b2838' },
+    solo: [[4, 4, 'k'], [5, 1, 'k'], [5, 2, 'k'], [5, 3, 'k'], [6, 1, 'k'], [6, 2, 'k'], [6, 3, 'k'], [7, 1, 'k'], [7, 2, 'k'],
+           [4, 11, 'j'], [5, 12, 'j'], [5, 13, 'j'], [5, 14, 'j'], [6, 12, 'j'], [6, 13, 'j'], [6, 14, 'j'], [12, 13, 'j'], [12, 14, 'j']] },
+  { nome: 'azul dorminhoco', eyes: 'closed', pal: { o: '#1b2250', f: '#6f8fff', h: '#a9bdff', s: '#4864d1', p: '#ffb3d1', n: '#ff7a9a', m: '#1b2250', b: '#ff9ec7' } },
+  { nome: 'rosa apaixonado', eyes: 'round', pal: { o: '#4a1530', f: '#ff9fd2', h: '#ffd1ea', s: '#e06aad', p: '#fff0f6', n: '#c2185b', m: '#4a1530', E: '#4a1530', W: '#fff', b: '#ff5c8a', k: '#e01a4f' },
+    mirror: [[5, 6, 'k'], [6, 6, 'k'], [6, 7, 'k'], [7, 7, 'k']] },
+  { nome: 'verde linguarudo', eyes: 'round', pal: { o: '#123d1c', f: '#79e08a', h: '#b6f5c0', s: '#43b357', p: '#ff9eb5', n: '#ff6b8a', m: '#123d1c', E: '#123d1c', W: '#fff', t: '#ff5c8a' },
+    mirror: [[12, 7, 't'], [13, 7, 't']] }
 ];
-const catSym = (c, k) => `<symbol id="cat${k + 1}" viewBox="0 0 40 40"><path d="M6 17 9 3 18 11Z M34 17 31 3 22 11Z" fill="${c.f}" stroke="${c.s || '#0b0820'}" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 13 10.5 6.5 15 10.5Z M31 13 29.5 6.5 25 10.5Z" fill="${c.ear || '#ff9ec7'}"/><ellipse cx="20" cy="23" rx="15" ry="13" fill="${c.f}" stroke="${c.s || '#0b0820'}" stroke-width="1.3"/>${c.x || ''}${c.eye}<path d="M18.4 26.2h3.2L20 28.2Z" fill="${c.nose || '#ff6b9a'}"/><path d="M20 28.2q-1.6 2.6-3.6 1.2M20 28.2q1.6 2.6 3.6 1.2" fill="none" stroke="${c.m || '#0b0820'}" stroke-width="1.1" stroke-linecap="round"/><path d="M12 26 4 25M12 28 4 29.5M28 26 36 25M28 28 36 29.5" stroke="${c.w || '#0b0820'}" stroke-width=".8" stroke-linecap="round" opacity=".75"/>${c.after || ''}</symbol>`;
+function catGrid(c) {
+  const g = CAT_HALF.map(h => (h + [...h].reverse().join('')).split('')), put = (r, x, ch) => { g[r][x] = ch; };
+  (c.mirror || []).forEach(([r, x, ch]) => { put(r, x, ch); put(r, 15 - x, ch); });
+  if (c.eyes === 'closed') [[8, 3], [8, 4], [8, 11], [8, 12]].forEach(([r, x]) => put(r, x, 'o'));
+  else if (c.eyes === 'slit') [[7, 3, 'E'], [7, 4, 'k'], [8, 3, 'E'], [8, 4, 'k'], [7, 11, 'k'], [7, 12, 'E'], [8, 11, 'k'], [8, 12, 'E']].forEach(a => put(...a));
+  else { [[7, 3], [7, 4], [8, 3], [8, 4], [7, 11], [7, 12], [8, 11], [8, 12]].forEach(([r, x]) => put(r, x, 'E')); put(7, 3, 'W'); put(7, 11, 'W'); }
+  (c.solo || []).forEach(a => put(...a));
+  return g;
+}
+const catSym = (c, k) => {
+  const pal = { b: c.pal.f, ...c.pal }; let rects = '';
+  catGrid(c).forEach((row, y) => { for (let x = 0; x < 16;) { const ch = row[x]; let w = 1; while (x + w < 16 && row[x + w] === ch) w++; if (pal[ch]) rects += `<rect x="${x}" y="${y}" width="${w}" height="1" fill="${pal[ch]}"/>`; x += w; } });
+  return `<symbol id="cat${k + 1}" viewBox="0 0 16 16" shape-rendering="crispEdges">${rects}</symbol>`;
+};
 document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${CATS.map(catSym).join('')}</defs></svg>`);
-const catUse = c => `<svg class="cat" role="img" aria-label="gato ${c}"><use href="#cat${c}"/></svg>`;
+const catUse = c => `<svg class="cat" role="img" aria-label="gato ${CATS[c - 1].nome}"><use href="#cat${c}"/></svg>`;
 /* 4 tabuleiros clássicos com 17 pistas e solução única (conferidos pelo contador de soluções do app);
    embaralhar símbolos, linhas, colunas, faixas e transpor preserva a solução única */
 const SEEDS17 = ['000000010400000000020000000000050407008000300001090000300400200050100000000806000', '000000012000035000000600070700000300000400800100000000000120000080000040050000600', '000000012003600000000007000410020000000500300700000600280000040000300500000000000', '000000012008030000000000040120500000000004700060000000507000300000620000000100000'];
@@ -768,7 +867,7 @@ function unlockSecret() { if (![...$('variant').options].some(o => o.value === '
 $('secret').addEventListener('click', () => {
   unlockSecret(); showTab('jogar', true); setVariant('gatos'); setMode('play'); toBoard();
   const bn = $('banner'); $('bannerTxt').textContent = 'FASE SECRETA!'; bn.classList.remove('go'); void bn.offsetWidth; bn.classList.add('go');
-  [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, .1, 'square', .05, i * .08));
+  [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, .1, 'square', .05, i * .08)); setTimeout(sfx.meow, 450);
 });
 
 /* ---- Variantes e controles ---- */
@@ -790,7 +889,8 @@ const ALGO_INFO = {
     '<span class="vh">Passo a passo:</span> escolhe esse vértice, tenta a menor cor livre e segue. Se algum vértice fica sem nenhuma cor possível (saturação = n), volta atrás e troca a última escolha.',
     '<span class="vh">Desempate:</span> entre vértices igualmente saturados, escolhe o que tem mais vizinhos ainda sem cor.',
     '<span class="vh">Por que é bom:</span> começa pelas células quase decididas, então costuma acertar de primeira e descobre becos sem saída cedo. É o mais rápido dos três.',
-    '<span class="vh">Garante solução?</span> Sim: com o retrocesso, se existir uma coloração, ele acha.'] },
+    '<span class="vh">Garante solução?</span> Sim: com o retrocesso, se existir uma coloração, ele acha.',
+    '<span class="vh">Reinícios:</span> em tabuleiros grandes, uma escolha ruim no começo pode prender a busca por milhões de passos. Se passar do limite, o DSatur recomeça com desempates sorteados e limite em dobro. No 9×9 isso quase nunca acontece.'] },
   bt: { t: 'BACKTRACKING SIMPLES', li: [
     '<span class="vh">Ideia:</span> tentativa e erro organizada, sem nenhuma esperteza na escolha da célula.',
     '<span class="vh">Passo a passo:</span> percorre as células vazias em ordem fixa (da esquerda para a direita, de cima para baixo), coloca a menor cor que não conflita com os vizinhos e avança. Se uma célula não aceita nenhuma cor, volta à anterior e tenta a próxima cor dela.',
@@ -932,8 +1032,8 @@ $('lCirc').addEventListener('click', () => setLay('circ'));
 const tCan = $('tCan'), pCan = $('pCan');
 function prepCanvas(cv) { const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H); return { x, W, H }; }
 function makeTree() {
-  const a = $('tAlgo').value, r = solve(G, puz, a, { log: true, max: 3e6 }), T = buildTree(r.log, 25000);
-  const opt = new Uint8Array(T.cnt); { const S = State(G, puz); let k = 1; for (const e of (r.log || [])) { const v = e >> 5, c = e & 31; if (c) { if (k < T.cnt) opt[k] = PC[G.full & ~S.forb[v]]; k++; S.set(v, c); } else S.unset(v); if (k > T.cnt) break; } }
+  const a = $('tAlgo').value, r = solve(G, puz, a, { log: true, max: G.n >= 16 ? 4e5 : 3e6 }), T = buildTree(r.log, 25000);
+  const opt = new Uint8Array(T.cnt); { const S = State(G, puz); let k = 1; for (const e of (r.log || [])) { const v = e >> 5, c = e & 31; if (c === 31) S.unset(v); else if (c) { if (k < T.cnt) opt[k] = PC[G.full & ~S.forb[v]]; k++; S.set(v, c); } else S.unset(v); if (k > T.cnt) break; } }
   const kids = new Uint16Array(T.cnt); for (let i = 1; i < T.cnt; i++) kids[T.P[i]]++;
   lastTree = { a, r, T, opt, kids }; drawTree(); drawProfile();
   let forced = 0; for (let i = 1; i < T.cnt; i++) if (opt[i] === 1) forced++;
@@ -941,7 +1041,7 @@ function makeTree() {
   $('tFind').textContent = !dec ? 'O tabuleiro já está completo: não há decisões a tomar.'
     : r.backs === 0 ? `Nenhum retrocesso: nas ${dec} decisões o ${ALG[a]} acertou de primeira, por isso a árvore é uma linha reta. ${forced} delas (${pf}%) eram forçadas, com só 1 cor possível.`
     : `${nf(r.backs)} retrocessos: a busca entrou em ramos errados e precisou voltar. Só ${pf}% das decisões eram forçadas (1 cor possível); nas outras o algoritmo teve que chutar.`;
-  const L = r.log || []; let dead = 0; for (let i = 0; i < L.length; i++) if ((L[i] & 31) && i + 1 < L.length && !(L[i + 1] & 31)) dead++;
+  const L = r.log || []; let dead = 0; for (let i = 0; i + 1 < L.length; i++) { const c = L[i] & 31, d = L[i + 1] & 31; if (c && c !== 31 && d === 0) dead++; }
   const depth = r.ok ? puz.reduce((s, x) => s + (x ? 0 : 1), 0) : T.maxD;
   const st = [[nf(r.tries), 'Nós (tentativas)'], [nf(dead), 'Becos sem saída'], [nf(r.backs), 'Retrocessos'], [depth, r.ok ? 'Profundidade da solução' : 'Profundidade máxima']];
   $('tStats').innerHTML = st.map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
@@ -979,7 +1079,7 @@ function drawProfile() {
   if (!lastTree) return; const L = lastTree.r.log || [], { x, W, H } = prepCanvas(pCan), ml = 44, mr = 12, mt = 10, mb = 26, w = W - ml - mr, h = H - mt - mb;
   const cols = Math.max(1, Math.floor(w)), mn = new Float32Array(cols).fill(1e9), mx = new Float32Array(cols).fill(-1); let d = 0, maxD = 1;
   const steps = L.length || 1;
-  for (let i = 0; i < L.length; i++) { d += (L[i] & 31) ? 1 : -1; if (d > maxD) maxD = d; const c = Math.min(cols - 1, Math.floor(i / steps * cols)); if (d < mn[c]) mn[c] = d; if (d > mx[c]) mx[c] = d; }
+  for (let i = 0; i < L.length; i++) { const e = L[i] & 31; d += e && e !== 31 ? 1 : -1; if (d > maxD) maxD = d; const c = Math.min(cols - 1, Math.floor(i / steps * cols)); if (d < mn[c]) mn[c] = d; if (d > mx[c]) mx[c] = d; }
   x.strokeStyle = '#241d5c'; x.fillStyle = '#a9a1d8'; x.font = '13px "Chakra Petch", sans-serif'; x.lineWidth = 1;
   [0, .5, 1].forEach(t => { const yy = mt + h - t * h; x.beginPath(); x.moveTo(ml, yy); x.lineTo(ml + w, yy); x.stroke(); x.fillText(String(Math.round(t * maxD)), 6, yy + 4); });
   x.fillText('passo 1', ml, H - 6); const lab = nf(steps); x.fillText(lab, ml + w - x.measureText(lab).width, H - 6);
@@ -990,7 +1090,7 @@ function drawProfile() {
 pCan.addEventListener('pointermove', e => {
   const t = $('pTip'); if (!prof) return; const r = pCan.getBoundingClientRect(), px = e.clientX - r.left;
   if (px < prof.ml || px > prof.ml + prof.w) { t.style.display = 'none'; return; }
-  const i = Math.min(prof.steps - 1, Math.floor((px - prof.ml) / prof.w * prof.steps)); let d = 0; for (let k = 0; k <= i && k < prof.L.length; k++) d += (prof.L[k] & 31) ? 1 : -1;
+  const i = Math.min(prof.steps - 1, Math.floor((px - prof.ml) / prof.w * prof.steps)); let d = 0; for (let k = 0; k <= i && k < prof.L.length; k++) { const c = prof.L[k] & 31; d += c && c !== 31 ? 1 : -1; }
   t.style.display = 'block'; t.textContent = `passo ${nf(i + 1)}: ${d} vértices coloridos`; t.style.left = Math.min(px + 12, r.width - t.offsetWidth - 4) + 'px'; t.style.top = '8px';
 });
 pCan.addEventListener('pointerleave', () => $('pTip').style.display = 'none');
@@ -1094,6 +1194,15 @@ function showTab(t, push) {
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
   if (push && location.hash.slice(1) !== t) location.hash = t;
   const nav = document.querySelector('.tabs'); if (window.scrollY > nav.offsetTop) window.scrollTo(0, nav.offsetTop);
+  if (booted) lazyTab(t);
+}
+/* Árvore e laboratório só são calculados na primeira vez que a aba abre (antes rodavam todos ao carregar e
+   travavam o celular por ~1 s); o grafo só é atualizado com a aba visível. */
+let booted = false;
+function lazyTab(t) {
+  if (t === 'grafo') { gDraw(); gUpdate(); }
+  if (t === 'arvore' && !lastTree) setTimeout(makeTree, 30);
+  if (t === 'lab' && !LAB && !labRun) { $('labN').value = '10'; $('labS').value = '4'; runLab().then(() => { $('labN').value = '25'; $('labS').value = '2'; }); }
 }
 $('tabrow').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) { showTab(t.dataset.t, true); sfx.place(); } });
 window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
@@ -1117,8 +1226,7 @@ function start(data) {
     setVariant('classico'); doSolve(); $('genMsg').textContent = 'Exemplo da Figura 1 do enunciado (30 pistas), já resolvido com DSatur.';
     $('banner').classList.remove('go'); cells.forEach(el => el.classList.remove('win'));
   }
-  makeTree();
-  $('labN').value = '10'; $('labS').value = '4'; runLab().then(() => { $('labN').value = '25'; $('labS').value = '2'; });
+  booted = true; lazyTab(location.hash.slice(1) || 'jogar');
 }
 if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
 }

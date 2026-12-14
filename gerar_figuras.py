@@ -20,6 +20,7 @@ import networkx as nx
 from matplotlib.patches import Rectangle, FancyArrowPatch
 
 AQUI = Path(__file__).parent
+plt.rcParams.update({'font.size': 17, 'axes.titlesize': 18, 'legend.fontsize': 15})  # legível impresso em ~11 cm
 CORES = ['#e5383b', '#f48c06', '#e0b000', '#2b9348', '#00a3a3', '#2667ff', '#7b2cbf', '#e0479e', '#8d5a2b']
 
 # Exemplo da Figura 1 do enunciado (0 = célula vazia)
@@ -101,10 +102,10 @@ def figura_grafo(G, cor):
         destaque = v == centro or v in viz
         a.scatter(x, y, s=330, color=CORES[cor[v] - 1], alpha=1 if destaque else .18,
                   edgecolors='black' if EXEMPLO[v] else 'white', linewidths=2 if EXEMPLO[v] else .8, zorder=2)
-        a.text(x, y, str(cor[v]), ha='center', va='center', fontsize=8, fontweight='bold',
+        a.text(x, y, str(cor[v]), ha='center', va='center', fontsize=10, fontweight='bold',
                color='white', alpha=1 if destaque else .4, zorder=3)
     a.add_patch(Rectangle((3.5, -4.5), 1, 1, fill=False, lw=2.5, ec='black', zorder=4))
-    a.set_title('(a) As 20 arestas do vértice da linha 5, coluna 5', fontsize=11)
+    a.set_title('(a) As 20 ligações da casa central')
     a.set_aspect('equal'); a.axis('off')
 
     # (b) grafo completo em disposição circular
@@ -112,12 +113,10 @@ def figura_grafo(G, cor):
     nx.draw_networkx_edges(G, posc, ax=b, width=.25, alpha=.35, edge_color='#555')
     nx.draw_networkx_nodes(G, posc, ax=b, node_size=70, node_color=[CORES[cor[v] - 1] for v in G],
                            edgecolors=['black' if EXEMPLO[v] else 'white' for v in G], linewidths=1)
-    b.set_title(f'(b) Grafo completo: {G.number_of_nodes()} vértices, {G.number_of_edges()} arestas', fontsize=11)
+    b.set_title(f'(b) Grafo completo: {G.number_of_nodes()} vértices, {G.number_of_edges()} arestas')
     b.set_aspect('equal'); b.axis('off')
 
-    fig.text(.5, .02, 'Cor de cada vértice = número da célula na solução. Borda preta = pista (vértice pré-colorido).',
-             ha='center', fontsize=10)
-    fig.tight_layout(rect=(0, .05, 1, .97))
+    fig.tight_layout()
     fig.savefig(AQUI / 'fig1_grafo.png', dpi=200, bbox_inches='tight', pad_inches=.15)
     plt.close(fig)
 
@@ -139,19 +138,17 @@ def figura_comparacao():
                 tent[r['algoritmo']][k].append(int(r['tentativas']))
     ks = sorted(ok_gr)
     fig, (a, b) = plt.subplots(1, 2, figsize=(12, 3.9))
-    for alg, nome, c in [('bt', 'Backtracking simples', '#d6336c'), ('ds', 'Backtracking com DSatur', '#0b7fa6')]:
+    for alg, nome, c in [('bt', 'Busca simples', '#d6336c'), ('ds', 'DSatur', '#0b7fa6')]:
         kp = [k for k in ks if k < 81]  # com 81 pistas não há o que colorir (0 tentativas)
         med = [statistics.median(tent[alg][k]) for k in kp]
         a.plot(kp, med, marker='o', color=c, lw=2, label=nome)
-    a.set_yscale('log'); a.set_xlabel('Quantidade de pistas'); a.set_ylabel('Tentativas de cor (mediana, escala log)')
-    a.set_title('(a) Esforço de busca', fontsize=11); a.grid(alpha=.3); a.legend(frameon=False)
+    a.set_yscale('log'); a.set_xlabel('Quantidade de pistas'); a.set_ylabel('Tentativas (mediana, log)')
+    a.set_title('(a) Esforço de busca'); a.grid(alpha=.3); a.legend(frameon=False)
     b.plot(ks, [100 * sum(ok_gr[k]) / len(ok_gr[k]) for k in ks], marker='o', color='#b07a00', lw=2, label='Guloso resolveu')
     b.plot(ks, [100 * sum(unica[k]) / max(1, len(unica[k])) for k in ks], marker='o', color='#7b4fd6', lw=2, label='Solução única')
     b.set_ylim(-3, 103); b.set_xlabel('Quantidade de pistas'); b.set_ylabel('% dos tabuleiros')
-    b.set_title('(b) Guloso e unicidade', fontsize=11); b.grid(alpha=.3); b.legend(frameon=False)
-    n = len(ok_gr[ks[0]])
-    fig.text(.5, .01, f'{n} tabuleiros aleatórios por quantidade de pistas (Sudoku clássico 9x9).', ha='center', fontsize=10)
-    fig.tight_layout(rect=(0, .04, 1, 1))
+    b.set_title('(b) Guloso e solução única'); b.grid(alpha=.3); b.legend(frameon=False)
+    fig.tight_layout()
     fig.savefig(AQUI / 'fig2_comparacao.png', dpi=200, bbox_inches='tight', pad_inches=.15)
     plt.close(fig)
 
